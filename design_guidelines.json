@@ -1,0 +1,119 @@
+{
+  "theme": "light",
+  "typography": {
+    "headings": "Clash Display",
+    "body": "Satoshi",
+    "monospace": "JetBrains Mono",
+    "rules": [
+      "CRITICAL: Use tracking-tight or tracking-tighter for all headings above 32px.",
+      "CRITICAL: Overlines and small labels MUST be Uppercase, text-xs, tracking-[0.2em].",
+      "CRITICAL: NEVER use Inter, Roboto, Open Sans, or Lato for any text.",
+      "CRITICAL: Hierarchy gap rule - Jump between heading and subheading must not exceed 2 Tailwind steps (e.g., text-5xl H1 paired with text-xl subtitle)."
+    ]
+  },
+  "colors": {
+    "archetype": "ARCHETYPE 4: SWISS & HIGH-CONTRAST",
+    "base": {
+      "background": "#FAFAFA",
+      "foreground": "#0A0A0B",
+      "muted": "#F0F0F0",
+      "muted_foreground": "#6B6B70",
+      "border": "#E5E5E5"
+    },
+    "brand": {
+      "primary": "#E63946",
+      "primary_foreground": "#FFFFFF",
+      "accent": "#1D3557",
+      "destructive": "#D90429"
+    },
+    "rules": [
+      "Color is Function Only. 95% of the UI should be monochrome. Color exists only to guide action.",
+      "No full-screen gradients. Use pure colors and textures (grain/noise).",
+      "Hover state color must be a lighter hue of the active state color.",
+      "Focus states must have HIGHER contrast than default state."
+    ]
+  },
+  "layouts": {
+    "customer_discovery_feed": "MODE A: The Bento Grid (Tetris Mode). Asymmetry and visual tension. Featured events take col-span-full or col-span-8, secondary events col-span-4.",
+    "organizer_admin_dashboard": "MODE B: High Density Grid. Tight gaps (gap-4/6), single-pixel borders, strict hierarchy for data correlation.",
+    "spacing": "Generous Spacing Philosophy. Use p-6 or p-8 inside bordered containers to prevent text collision. Use gap-12 to gap-24 between major page sections."
+  },
+  "components": {
+    "event_cards": "Cardless Design. Use sharp edges or max 8px radius. Image aspect-ratios (aspect-[4/5] for posters, aspect-video for landscape) with object-cover. Text placed below the image, no borders.",
+    "ai_assistant": "Glassmorphism (Crystal Variant). High opacity background (bg-white/70 or bg-black/60) with backdrop-blur-xl and delicate 1px inner stroke.",
+    "booking_engine": "Heavily customized Shadcn/UI components. Minimalist layout for price breakup (Tickets, Fees, GST, Credits).",
+    "organizer_kyc": "Multi-step wizard utilizing Shadcn forms with massive padding and clear progress indicators.",
+    "rules": [
+      "CRITICAL: DO NOT use complete transparent background in header, overlays, dropdowns, or any surface with content underneath.",
+      "CRITICAL: All interactive and key informational elements MUST include a data-testid attribute.",
+      "Forms: Never use native <input> or <select>. Use customized Shadcn Input, Select, Form, Checkbox."
+    ]
+  },
+  "visual_enhancers": {
+    "surfaces": {
+      "sticky_headers": "Crystal Glassmorphism (backdrop-blur-xl, bg-white/70, 1px border-white/20, shadow-sm).",
+      "dashboard_cards": "Flat solid background, 1px subtle border (border-border), no shadow by default. Hover adds slight lift (-translate-y-1) and shadow-lg."
+    },
+    "motion": "Lenis for smooth, heavy momentum scrolling. Micro-animations on all interactive elements. Use Framer Motion for entrance staggers.",
+    "icons": "Phosphor Icons (@phosphor-icons/react) for a premium duotone or regular weight look."
+  },
+  "media": {
+    "rules": [
+      "Event images must handle portrait, landscape, and square aspect ratios seamlessly using CSS aspect-ratio utilities and object-cover to prevent distortion.",
+      "Mobile images must not exceed max-h-[80vh].",
+      "Use lazy loading and blur-up placeholders for all images."
+    ]
+  },
+  "image_urls": {
+    "hero_events": [
+      {
+        "url": "https://images.unsplash.com/photo-1533174072545-7a4b6ad7a6c3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzF8MHwxfHNlYXJjaHw0fHxtdXNpYyUyMGNvbmNlcnQlMjBjcm93ZCUyMHN0YWdlfGVufDB8fHx8MTc4NjkwNDc4MHww&ixlib=rb-4.1.0&q=85",
+        "description": "Massive concert crowd with stage lights",
+        "category": "music_featured"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzF8MHwxfHNlYXJjaHwzfHxtdXNpYyUyMGNvbmNlcnQlMjBjcm93ZCUyMHN0YWdlfGVufDB8fHx8MTc4NjkwNDc4MHww&ixlib=rb-4.1.0&q=85",
+        "description": "Stage light in front of audience silhouette",
+        "category": "music_nightlife"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1527261834078-9b37d35a4a32?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzV8MHwxfHNlYXJjaHwzfHxzdGFuZHVwJTIwY29tZWR5JTIwbWljcm9waG9uZSUyMHN0YWdlfGVufDB8fHx8MTc4NjkwNDc4MHww&ixlib=rb-4.1.0&q=85",
+        "description": "Classic condenser microphone on stage with bokeh",
+        "category": "standup_comedy"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1756370256926-e48ca54c5efe?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2ODl8MHwxfHNlYXJjaHwxfHxwZW9wbGUlMjBkYW5jaW5nJTIwZmVzdGl2YWwlMjBpbmRpYXxlbnwwfHx8fDE3ODY5MDQ3ODB8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Dancers in colorful traditional indian attire on steps",
+        "category": "culture_garba"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1644088379091-d574269d422f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2ODh8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGdlb21ldHJpYyUyMGFpJTIwdGVjaG5vbG9neXxlbnwwfHx8fDE3ODY5MDQ3ODB8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Blue abstract background with network lines and dots",
+        "category": "ai_assistant_background"
+      }
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Install required dependencies: yarn add @phosphor-icons/react framer-motion @studio-freight/react-lenis",
+    "You have .js files not .tsx files, so write all React components using JSX standard for .js files.",
+    "Implement the UI using a hybrid approach: Custom creative HTML/Tailwind for the Customer Discovery pages, and deeply customized Shadcn/UI components for the Organizer/Admin dashboards.",
+    "Respect Indian context constraints: display currency as ₹, include GST fields in invoice views, and design UPI options in the checkout payment methods.",
+    "Always check accessibility contrast ratios, especially when placing text over the event poster images (use gradients or text-shadows if needed)."
+  ],
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "You tend to converge toward generic, 'on distribution' outputs. In frontend design, this creates what users call the 'AI slop' aesthetic. Avoid this: make creative, distinctive frontends that surprise and delight.",
+    "Dark colors look good when used independently without gradients. DO NOT use dark colors as gradients.",
+    "Don't make generic centered layouts, simplistic gradients, and uniform styling.",
+    "Create depth through layered design elements with z-index hierarchy.",
+    "Use glass-morphism effects with backdrop filters (12-24px blur).",
+    "You MUST NOT apply universal transition. Eg: transition: all. This results in breaking transforms. Always add transitions for specific interactive elements like button, input excluding transforms.",
+    "You MUST NOT center align the app container, ie do not add .App { text-align: center; } in the css file. This disrupts the human natural reading flow of text.",
+    "Always use modern button styles like pill-shaped, or sharp button with interaction animations & color relevant to the app style.",
+    "NEVER: use AI assistant Emoji characters like 🤖🧠💭💡🔮🎯 etc for icons.",
+    "Every interaction needs micro-animations - hover states, transitions, parallax effects, and entrance animations. Static = dead.",
+    "Use 2-3x more spacing than feels comfortable. Cramped designs look cheap.",
+    "Subtle grain textures, noise overlays, custom cursors, selection states, and loading animations: separates good from extraordinary.",
+    "Prioritize using pre-existing components from src/components/ui when applicable.",
+    "Use sonner for toasts, located in /app/src/components/ui/sonner.js"
+  ]
+}

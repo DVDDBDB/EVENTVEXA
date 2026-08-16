@@ -1,0 +1,132 @@
+import React from "react";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { Toaster } from "./components/ui/sonner";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import { PageLoader } from "./components/shared";
+
+// public
+import Landing from "./pages/Landing";
+import AuthPage from "./pages/AuthPage";
+import AuthCallback from "./pages/AuthCallback";
+import LegalPage from "./pages/LegalPage";
+
+// customer
+import CustomerLayout from "./components/CustomerLayout";
+import Discovery from "./pages/customer/Discovery";
+import EventDetail from "./pages/customer/EventDetail";
+import MyBookings from "./pages/customer/MyBookings";
+import BookingDetail from "./pages/customer/BookingDetail";
+import Tickets from "./pages/customer/Tickets";
+import Rewards from "./pages/customer/Rewards";
+import PaymentMethods from "./pages/customer/PaymentMethods";
+import AccountSettings from "./pages/customer/AccountSettings";
+import AskAI from "./pages/customer/AskAI";
+import Support from "./pages/customer/Support";
+
+// organizer
+import OrganizerLayout from "./pages/organizer/OrganizerLayout";
+import OrgDashboard from "./pages/organizer/OrgDashboard";
+import MyEvents from "./pages/organizer/MyEvents";
+import EventEditor from "./pages/organizer/EventEditor";
+import Analytics from "./pages/organizer/Analytics";
+import Services from "./pages/organizer/Services";
+import PackageBuilder from "./pages/organizer/PackageBuilder";
+import Copilot from "./pages/organizer/Copilot";
+import Settlements from "./pages/organizer/Settlements";
+import Checkin from "./pages/organizer/Checkin";
+import Onboarding from "./pages/organizer/Onboarding";
+
+// admin
+import AdminLayout from "./pages/admin/AdminLayout";
+import AdminDashboard from "./pages/admin/AdminDashboard";
+import AdminOrganizers from "./pages/admin/AdminOrganizers";
+import AdminUsers from "./pages/admin/AdminUsers";
+import AdminEvents from "./pages/admin/AdminEvents";
+import AdminServices from "./pages/admin/AdminServices";
+import AdminCatalog from "./pages/admin/AdminCatalog";
+import AdminConfig from "./pages/admin/AdminConfig";
+import AdminContent from "./pages/admin/AdminContent";
+import AdminFinance from "./pages/admin/AdminFinance";
+import AdminSupport from "./pages/admin/AdminSupport";
+
+const homeFor = (role) => (role === "admin" ? "/admin" : role === "organizer" ? "/organizer" : "/discover");
+
+function RoleRoute({ role, children }) {
+  const { user, loading } = useAuth();
+  const hasToken = !!localStorage.getItem("eventra_token");
+  if (loading || (!user && hasToken)) return <div className="min-h-screen grid place-items-center"><PageLoader /></div>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== role) return <Navigate to={homeFor(user.role)} replace />;
+  return children;
+}
+
+function AppRouter() {
+  const location = useLocation();
+  if (location.hash?.includes("session_id=")) return <AuthCallback />;
+
+  return (
+    <Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/login" element={<AuthPage />} />
+      <Route path="/auth/callback" element={<AuthCallback />} />
+      <Route path="/legal/:slug" element={<LegalPage />} />
+      <Route path="/events/:id" element={<EventDetail />} />
+
+      {/* customer */}
+      <Route element={<RoleRoute role="customer"><CustomerLayout /></RoleRoute>}>
+        <Route path="/discover" element={<Discovery />} />
+        <Route path="/ask-ai" element={<AskAI />} />
+        <Route path="/bookings" element={<MyBookings />} />
+        <Route path="/bookings/:id" element={<BookingDetail />} />
+        <Route path="/tickets" element={<Tickets />} />
+        <Route path="/rewards" element={<Rewards />} />
+        <Route path="/payment-methods" element={<PaymentMethods />} />
+        <Route path="/settings" element={<AccountSettings />} />
+        <Route path="/support" element={<Support />} />
+      </Route>
+
+      {/* organizer */}
+      <Route path="/organizer" element={<RoleRoute role="organizer"><OrganizerLayout /></RoleRoute>}>
+        <Route index element={<OrgDashboard />} />
+        <Route path="events" element={<MyEvents />} />
+        <Route path="events/new" element={<EventEditor />} />
+        <Route path="events/:id/edit" element={<EventEditor />} />
+        <Route path="analytics" element={<Analytics />} />
+        <Route path="services" element={<Services />} />
+        <Route path="package-builder" element={<PackageBuilder />} />
+        <Route path="copilot" element={<Copilot />} />
+        <Route path="settlements" element={<Settlements />} />
+        <Route path="checkin" element={<Checkin />} />
+        <Route path="onboarding" element={<Onboarding />} />
+        <Route path="support" element={<Support />} />
+      </Route>
+
+      {/* admin */}
+      <Route path="/admin" element={<RoleRoute role="admin"><AdminLayout /></RoleRoute>}>
+        <Route index element={<AdminDashboard />} />
+        <Route path="organizers" element={<AdminOrganizers />} />
+        <Route path="users" element={<AdminUsers />} />
+        <Route path="events" element={<AdminEvents />} />
+        <Route path="services" element={<AdminServices />} />
+        <Route path="catalog" element={<AdminCatalog />} />
+        <Route path="config" element={<AdminConfig />} />
+        <Route path="content" element={<AdminContent />} />
+        <Route path="finance" element={<AdminFinance />} />
+        <Route path="support" element={<AdminSupport />} />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <AppRouter />
+        <Toaster position="top-center" richColors />
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}

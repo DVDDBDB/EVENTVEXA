@@ -1,0 +1,60 @@
+from fastapi import FastAPI, APIRouter
+from dotenv import load_dotenv
+from pathlib import Path
+from starlette.middleware.cors import CORSMiddleware
+import os
+import logging
+
+ROOT_DIR = Path(__file__).parent
+load_dotenv(ROOT_DIR / '.env')
+
+logging.basicConfig(level=logging.INFO,
+                    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("eventra")
+
+from core import db
+import seed
+import routes_auth, routes_profile, routes_catalog, routes_booking
+import routes_organizer, routes_ai, routes_admin, routes_support
+
+app = FastAPI(title="Eventra API")
+api_router = APIRouter(prefix="/api")
+
+
+@api_router.get("/")
+async def root():
+    return {"message": "Eventra API is running", "status": "ok"}
+
+
+for mod in (routes_auth, routes_catalog, routes_profile, routes_booking,
+            routes_organizer, routes_ai, routes_admin, routes_support):
+    api_router.include_router(mod.router)
+
+app.include_router(api_router)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+async def startup():
+    try:
+        await db.users.create_index("email", unique=True)
+        await db.users.create_index("id", unique=True)
+        await db.events.create_index("status")
+        await db.tickets.create_index("code")
+    except Exception as e:
+        logger.warning(f"Index setup: {e}")
+    await seed.run_seed()
+    logger.info("Eventra startup complete")
+
+
+@app.on_event("shutdown")
+async def shutdown():
+    from core import client
+    client.close()

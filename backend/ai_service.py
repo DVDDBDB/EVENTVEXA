@@ -1,0 +1,225 @@
+import os
+import json
+import logging
+
+from emergentintegrations.llm.chat import LlmChat, UserMessage
+
+logger = logging.getLogger("eventra.ai")
+
+AI_MODEL = os.environ.get("AI_MODEL", "gemini-3-flash-preview")
+AI_PROVIDER = os.environ.get("AI_PROVIDER", "gemini")
+
+
+def _api_key():
+    return os.environ.get("GEMINI_API_KEY") or os.environ.get("EMERGENT_LLM_KEY")
+
+
+def _chat(session_id: str, system: str) -> LlmChat:
+    return LlmChat(api_key=_api_key(), session_id=session_id, system_message=system).with_model(AI_PROVIDER, AI_MODEL)
+
+
+def _extract_json(text: str):
+    if not text:
+        return None
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.strip("`")
+        if t.lower().startswith("json"):
+            t = t[4:]
+    a, b = t.find("{"), t.rfind("}")
+    a2, b2 = t.find("["), t.rfind("]")
+    if a != -1 and b != -1 and (a < a2 or a2 == -1):
+        frag = t[a:b + 1]
+    elif a2 != -1 and b2 != -1:
+        frag = t[a2:b2 + 1]
+    else:
+        frag = t
+    try:
+        return json.loads(frag)
+    except Exception:
+        try:
+            return json.loads(t)
+        except Exception:
+            return None
+
+
+async def _json_complete(session_id: str, system: str, prompt: str):
+    try:
+        chat = _chat(session_id, system + "\nAlways reply with ONLY valid JSON, no markdown, no prose.")
+        resp = await chat.send_message(UserMessage(text=prompt))
+        return _extract_json(resp)
+    except Exception as e:
+        logger.error(f"AI json error: {e}")
+        return None
+
+
+async def _text_complete(session_id: str, system: str, prompt: str):
+    try:
+        chat = _chat(session_id, system)
+        return await chat.send_message(UserMessage(text=prompt))
+    except Exception as e:
+        logger.error(f"AI text error: {e}")
+        return None
+
+
+# ---------------- Customer: find events ----------------
+async def find_events(query: str, city: str, candidates: list, session_id: str):
+    slim = [{
+        "id": e["id"], "title": e["title"], "genre": e.get("genre"), "city": e.get("city"),
+        "date": (e.get("shows") or [{}])[0].get("date"), "min_price": e.get("min_price"),
+        "tags": e.get("tags", []), "summary": (e.get("description") or "")[:160],
+    } for e in candidates]
+    system = ("You are Eventra's AI event discovery assistant for India. You ONLY recommend events from the "
+              "provided list. NEVER invent events, prices or dates. Understand city, date, genre, budget, mood, "
+              "occasion, group and family/age suitability from the user's message.")
+    prompt = (f"User city: {city}\nUser request: {query}\n\nAvailable events (JSON):\n{json.dumps(slim)}\n\n"
+              "Return JSON: {\"reply\": short friendly message (max 40 words), "
+              "\"event_ids\": [ids of best matches, most relevant first, max 8], "
+              "\"filters\": {\"genre\":..,\"budget\":..,\"date\":..}}")
+    data = await _json_complete(session_id, system, prompt)
+    if not data or "event_ids" not in data:
+        # fallback keyword filter
+        q = (query or "").lower()
+        ids = [e["id"] for e in candidates if any(w in (e["title"] + " " + (e.get("genre") or "") + " " + " ".join(e.get("tags", []))).lower() for w in q.split() if len(w) > 2)]
+        return {"reply": f"Here are events I found in {city}." if ids else "I couldn't find an exact match, but here are events in your city.",
+                "event_ids": ids[:8] or [e["id"] for e in candidates[:6]], "filters": {}}
+    valid = {e["id"] for e in candidates}
+    data["event_ids"] = [i for i in data.get("event_ids", []) if i in valid][:8]
+    if not data["event_ids"]:
+        data["event_ids"] = [e["id"] for e in candidates[:6]]
+    return data
+
+
+# ---------------- Organizer: create event draft ----------------
+async def create_event_draft(prompt: str, genres: list, cities: list, session_id: str):
+    system = ("You are Eventra's AI event creation assistant for India. Generate a complete, professional event "
+              "draft from the organizer's request. Use Indian context and INR pricing.")
+    user = (f"Available genres: {genres}\nKnown cities: {cities}\n\nOrganizer request: {prompt}\n\n"
+            "Return JSON: {\"title\":..,\"description\":..(120-200 words),\"highlights\":[3-5 strings],"
+            "\"genre\": one of genres,\"category\":..,\"tags\":[5-8],\"city\":..,\"venue\":..(or null),"
+            "\"suggested_date\":YYYY-MM-DD or null,\"capacity\": int,\"age_restriction\":..,"
+            "\"faqs\":[{\"q\":..,\"a\":..}] (3),"
+            "\"ticket_categories\":[{\"name\":..,\"type\":Early Bird|Regular|VIP|Group,\"price\":int,\"quantity\":int}],"
+            "\"terms\":..,\"promo_copy\":..(1-2 lines),\"seo\":{\"title\":..,\"description\":..},"
+            "\"missing_fields\":[fields you still need from organizer]}")
+    data = await _json_complete(session_id, system, user)
+    if not data or "title" not in data:
+        return {
+            "title": (prompt[:60] or "New Event").strip().title(),
+            "description": f"An exciting event. {prompt}",
+            "highlights": ["Live experience", "Great venue", "Limited seats"],
+            "genre": (genres[0] if genres else "Others"),
+            "category": "General", "tags": ["event", "live"], "city": (cities[0] if cities else "Ahmedabad"),
+            "venue": None, "suggested_date": None, "capacity": 500, "age_restriction": "All ages",
+            "faqs": [{"q": "Are tickets refundable?", "a": "As per the event refund policy."}],
+            "ticket_categories": [{"name": "Regular", "type": "Regular", "price": 499, "quantity": 400},
+                                  {"name": "VIP", "type": "VIP", "price": 999, "quantity": 100}],
+            "terms": "Standard event terms apply.", "promo_copy": "Book your tickets now!",
+            "seo": {"title": "Event", "description": "Book now"}, "missing_fields": ["date", "venue"],
+        }
+    return data
+
+
+# ---------------- Organizer: AI package builder ----------------
+async def build_package_questions(context: dict, services: list, session_id: str):
+    system = ("You are Eventra's AI Event Package advisor. Ask 3-7 concise questions to recommend the best mix of "
+              "platform services. Prefer selectable answers over typing.")
+    user = (f"Event context: {json.dumps(context)}\nAvailable service categories: "
+            f"{sorted(set(s['category'] for s in services))}\n\n"
+            "Return JSON: {\"intro\": short line, \"questions\":[{\"id\":slug,\"text\":..,"
+            "\"help\":simple explanation,\"type\":single|multi|number|budget,"
+            "\"options\":[{\"label\":..,\"value\":..}] (for single/multi; empty for number/budget),"
+            "\"recommended\": a sensible default value}]}. Keep questions <=6.")
+    data = await _json_complete(session_id, system, user)
+    if not data or "questions" not in data:
+        return {"intro": "Let's build the best package for your event.",
+                "questions": [
+                    {"id": "goal", "text": "What is your top priority?", "help": "What matters most for this event.",
+                     "type": "single", "options": [{"label": "Maximum ticket sales", "value": "sales"},
+                                                    {"label": "Brand & awareness", "value": "brand"},
+                                                    {"label": "Smooth operations", "value": "ops"}], "recommended": "sales"},
+                    {"id": "budget", "text": "What is your marketing budget (₹)?", "help": "Approximate spend for promotion & services.",
+                     "type": "budget", "options": [], "recommended": 25000},
+                    {"id": "channels", "text": "Which channels do you want?", "help": "Pick all that apply.",
+                     "type": "multi", "options": [{"label": "Social media", "value": "social"},
+                                                  {"label": "WhatsApp", "value": "whatsapp"},
+                                                  {"label": "Email", "value": "email"},
+                                                  {"label": "Featured listing", "value": "featured"}], "recommended": ["social", "whatsapp"]},
+                    {"id": "onground", "text": "Do you need on-ground operations?", "help": "Gate/QR scanning, staff, POS.",
+                     "type": "single", "options": [{"label": "Yes", "value": "yes"}, {"label": "No", "value": "no"}], "recommended": "yes"},
+                ]}
+    return data
+
+
+async def question_help(question: dict, context: dict, kind: str, session_id: str):
+    system = "You are Eventra's helpful AI advisor. Be concise and simple."
+    if kind == "explain":
+        prompt = f"Explain this question simply in 2 sentences for an event organizer: {question.get('text')}. Context: {json.dumps(context)}"
+    else:
+        prompt = f"Recommend the best answer for: {question.get('text')} with options {question.get('options')}. Context: {json.dumps(context)}. Reply in 1-2 sentences and clearly state the recommended value."
+    txt = await _text_complete(session_id, system, prompt)
+    return txt or (question.get("help") or "This helps us tailor the right services for your event.")
+
+
+async def build_packages(context: dict, answers: dict, services: list, session_id: str):
+    slim = [{"id": s["id"], "name": s["name"], "category": s["category"], "price": s.get("price", 0),
+             "pricing_model": s.get("pricing_model"), "gst_percent": s.get("gst_percent", 18)} for s in services if s.get("active", True)]
+    system = ("You are Eventra's AI package builder. Create 3 tiers (Essential, Recommended, Premium) using ONLY the "
+              "provided services and their real ids/prices. NEVER invent services or prices.")
+    user = (f"Event context: {json.dumps(context)}\nOrganizer answers: {json.dumps(answers)}\n"
+            f"Available services (JSON): {json.dumps(slim)}\n\n"
+            "Return JSON: {\"packages\":[{\"tier\":Essential|Recommended|Premium,\"summary\":one line,"
+            "\"items\":[{\"service_id\":..,\"quantity\":int,\"reason\":short}]}]}. "
+            "Essential=minimum useful, Recommended=best balance, Premium=comprehensive.")
+    data = await _json_complete(session_id, system, user)
+    valid = {s["id"]: s for s in slim}
+    packages = []
+    raw = (data or {}).get("packages") if data else None
+    if not raw:
+        # rule-based fallback
+        by_cat = {}
+        for s in slim:
+            by_cat.setdefault(s["category"], []).append(s)
+        def pick(cats):
+            items = []
+            for c in cats:
+                for s in by_cat.get(c, [])[:2]:
+                    items.append({"service_id": s["id"], "quantity": 1, "reason": f"Boosts {c.lower()}"})
+            return items
+        raw = [
+            {"tier": "Essential", "summary": "Core listing & ticketing", "items": pick(["Ticketing"])},
+            {"tier": "Recommended", "summary": "Balanced sales & marketing", "items": pick(["Ticketing", "Marketing"])},
+            {"tier": "Premium", "summary": "Full-scale sales, marketing & operations", "items": pick(["Ticketing", "Marketing", "Operations"])},
+        ]
+    for pkg in raw:
+        items, subtotal, gst_total = [], 0.0, 0.0
+        for it in pkg.get("items", []):
+            sid = it.get("service_id")
+            if sid not in valid:
+                continue
+            s = valid[sid]
+            qty = max(1, int(it.get("quantity", 1)))
+            line = float(s.get("price") or 0) * qty
+            gst = line * float(s.get("gst_percent", 18)) / 100.0
+            subtotal += line
+            gst_total += gst
+            items.append({"service_id": sid, "name": s["name"], "category": s["category"],
+                          "pricing_model": s["pricing_model"], "unit_price": s.get("price", 0),
+                          "quantity": qty, "line_total": round(line, 2), "reason": it.get("reason", "")})
+        if not items:
+            continue
+        packages.append({"tier": pkg.get("tier", "Recommended"), "summary": pkg.get("summary", ""),
+                         "items": items, "subtotal": round(subtotal, 2), "gst": round(gst_total, 2),
+                         "total": round(subtotal + gst_total, 2)})
+    return {"packages": packages}
+
+
+# ---------------- Organizer copilot / sales assistant ----------------
+async def copilot(message: str, analytics: dict, services: list, session_id: str):
+    system = ("You are Eventra's AI Organizer Copilot. Use ONLY the real data provided. Never invent numbers. "
+              "Give practical, specific advice for the Indian events market. Never guarantee results. Keep it under 180 words.")
+    user = (f"Organizer question: {message}\n\nReal event analytics: {json.dumps(analytics)}\n"
+            f"Available platform services organizer can buy: {json.dumps([{'name': s['name'], 'category': s['category'], 'price': s.get('price')} for s in services])}")
+    txt = await _text_complete(session_id, system, user)
+    return txt or ("Based on your current numbers, focus on featured listing and WhatsApp/social promotion to lift "
+                   "sales in the final days. Consider a limited early-bird discount to create urgency.")

@@ -1,0 +1,338 @@
+from fastapi import APIRouter, HTTPException, Depends, Request
+from pydantic import BaseModel, EmailStr
+from typing import Optional
+import re
+import os
+import httpx
+
+from core import (db, gen_id, now, now_iso, get_config, get_current_user, create_token,
+                  hash_password, verify_password, audit_log, notify, clean, gen_otp)
+from email_service import send_otp_email, send_generic_email
+
+router = APIRouter()
+
+PWD_RE = re.compile(r"^(?=.*[A-Za-z])(?=.*\d).{8,}$")
+
+
+def _pw_ok(p: str) -> bool:
+    return bool(PWD_RE.match(p or ""))
+
+
+class RegisterBody(BaseModel):
+    email: EmailStr
+    password: str
+    role: str = "customer"
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    mobile: Optional[str] = None
+
+
+class OTPVerifyBody(BaseModel):
+    email: EmailStr
+    otp: str
+
+
+class ResendBody(BaseModel):
+    email: EmailStr
+    purpose: str = "email_verify"
+
+
+class LoginBody(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class GoogleBody(BaseModel):
+    session_id: str
+
+
+class ForgotBody(BaseModel):
+    email: EmailStr
+
+
+class ResetBody(BaseModel):
+    email: EmailStr
+    otp: str
+    new_password: str
+
+
+class ChangePwBody(BaseModel):
+    old_password: str
+    new_password: str
+
+
+class ChangeContactReq(BaseModel):
+    field: str  # email | mobile
+    value: str
+
+
+class ChangeContactVerify(BaseModel):
+    field: str
+    otp: str
+
+
+async def _issue_otp(identifier, purpose, channel, name="", email=None):
+    cfg = await get_config()
+    code = gen_otp()
+    await db.otps.update_many({"identifier": identifier, "purpose": purpose, "used": False},
+                              {"$set": {"used": True}})
+    exp = now().timestamp() + cfg["otp"]["expiry_minutes"] * 60
+    await db.otps.insert_one({
+        "id": gen_id(), "identifier": identifier, "purpose": purpose, "channel": channel,
+        "code": code, "attempts": 0, "used": False, "resend_count": 0,
+        "created_at": now_iso(), "expires_ts": exp, "last_sent_ts": now().timestamp(),
+    })
+    if channel == "email" and email:
+        await send_otp_email(email, name, code, purpose.replace("_", " "))
+    else:
+        await notify(identifier, channel, purpose, "Your verification code", f"Your {purpose} OTP is {code}")
+    return code
+
+
+async def _verify_otp(identifier, purpose, code):
+    cfg = await get_config()
+    doc = await db.otps.find_one({"identifier": identifier, "purpose": purpose, "used": False},
+                                 sort=[("created_at", -1)])
+    if not doc:
+        raise HTTPException(400, "No active code. Please request a new one.")
+    if now().timestamp() > doc["expires_ts"]:
+        raise HTTPException(400, "Code expired. Please resend.")
+    if doc.get("attempts", 0) >= cfg["otp"]["max_attempts"]:
+        raise HTTPException(429, "Too many attempts. Please resend a new code.")
+    if str(code).strip() != doc["code"]:
+        await db.otps.update_one({"id": doc["id"]}, {"$inc": {"attempts": 1}})
+        raise HTTPException(400, "Invalid code. Please try again.")
+    await db.otps.update_one({"id": doc["id"]}, {"$set": {"used": True}})
+    return True
+
+
+def _public_user(u):
+    u = clean(dict(u))
+    u.pop("password_hash", None)
+    return u
+
+
+@router.post("/auth/register")
+async def register(body: RegisterBody):
+    email = body.email.lower().strip()
+    if body.role not in ("customer", "organizer"):
+        raise HTTPException(400, "Invalid role")
+    if not _pw_ok(body.password):
+        raise HTTPException(400, "Password must be at least 8 characters and include letters and numbers.")
+    existing = await db.users.find_one({"email": email})
+    if existing and existing.get("status") != "pending_verification":
+        raise HTTPException(400, "An account with this email already exists. Please log in.")
+    uid = existing["id"] if existing else gen_id("user_")
+    doc = {
+        "id": uid, "email": email, "password_hash": hash_password(body.password), "role": body.role,
+        "first_name": body.first_name, "last_name": body.last_name,
+        "name": (f"{body.first_name or ''} {body.last_name or ''}").strip() or email.split("@")[0],
+        "mobile": body.mobile, "mobile_verified": False, "email_verified": False, "google_linked": False,
+        "status": "pending_verification", "profile_picture": None, "address": None, "preferences": {},
+        "rewards_balance": 0, "created_at": now_iso(), "updated_at": now_iso(),
+    }
+    if existing:
+        await db.users.update_one({"id": uid}, {"$set": doc})
+    else:
+        await db.users.insert_one(doc)
+    code = await _issue_otp(email, "email_verify", "email", doc["name"], email=email)
+    return {"user_id": uid, "email": email, "role": body.role, "message": "OTP sent to your email.", "dev_otp": code}
+
+
+@router.post("/auth/verify-email-otp")
+async def verify_email_otp(body: OTPVerifyBody):
+    email = body.email.lower().strip()
+    user = await db.users.find_one({"email": email})
+    if not user:
+        raise HTTPException(404, "Account not found")
+    await _verify_otp(email, "email_verify", body.otp)
+    updates = {"email_verified": True, "status": "active", "updated_at": now_iso()}
+    await db.users.update_one({"id": user["id"]}, {"$set": updates})
+    # new-user rewards bonus for customers
+    if user["role"] == "customer":
+        cfg = await get_config()
+        bonus = cfg["rewards"].get("new_user_bonus", 0)
+        if bonus and cfg["rewards"].get("enabled", True):
+            await db.rewards_transactions.insert_one({
+                "id": gen_id(), "user_id": user["id"], "type": "earn", "reason": "Welcome bonus",
+                "points": bonus, "status": "available", "created_at": now_iso()})
+            await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": bonus}})
+    if user["role"] == "organizer":
+        exists = await db.organizer_profiles.find_one({"user_id": user["id"]})
+        if not exists:
+            await db.organizer_profiles.insert_one({
+                "id": gen_id(), "user_id": user["id"], "status": "incomplete",
+                "created_at": now_iso(), "updated_at": now_iso()})
+    await audit_log(user["id"], "auth.email_verified", "user", user["id"])
+    await send_generic_email(email, user.get("name"), "Welcome to Eventra",
+                             ["Your email is verified and your account is active.",
+                              "You can now explore and book events."])
+    fresh = await db.users.find_one({"id": user["id"]})
+    token = create_token(user["id"], user["role"], email)
+    return {"token": token, "user": _public_user(fresh)}
+
+
+@router.post("/auth/resend-otp")
+async def resend_otp(body: ResendBody):
+    email = body.email.lower().strip()
+    user = await db.users.find_one({"email": email})
+    if not user:
+        raise HTTPException(404, "Account not found")
+    cfg = await get_config()
+    last = await db.otps.find_one({"identifier": email, "purpose": body.purpose}, sort=[("created_at", -1)])
+    if last:
+        if now().timestamp() - last.get("last_sent_ts", 0) < cfg["otp"]["resend_cooldown_seconds"]:
+            raise HTTPException(429, "Please wait before requesting another code.")
+        if last.get("resend_count", 0) >= cfg["otp"]["resend_max"]:
+            raise HTTPException(429, "Resend limit reached. Try again later.")
+    code = await _issue_otp(email, body.purpose, "email", user.get("name"), email=email)
+    await db.otps.update_one({"identifier": email, "purpose": body.purpose, "code": code},
+                             {"$inc": {"resend_count": (last.get("resend_count", 0) + 1) if last else 1}})
+    return {"message": "OTP resent.", "dev_otp": code, "cooldown": cfg["otp"]["resend_cooldown_seconds"]}
+
+
+@router.post("/auth/login")
+async def login(body: LoginBody, request: Request):
+    email = body.email.lower().strip()
+    ident = f"{request.client.host if request.client else 'x'}:{email}"
+    cfg = await get_config()
+    att = await db.login_attempts.find_one({"identifier": ident})
+    if att and att.get("count", 0) >= cfg["login"]["max_attempts"]:
+        if now().timestamp() - att.get("first_ts", 0) < cfg["login"]["lockout_minutes"] * 60:
+            raise HTTPException(429, "Too many failed attempts. Please try again later.")
+        await db.login_attempts.delete_one({"identifier": ident})
+    user = await db.users.find_one({"email": email})
+    if not user or not user.get("password_hash") or not verify_password(body.password, user["password_hash"]):
+        await db.login_attempts.update_one({"identifier": ident},
+                                           {"$inc": {"count": 1}, "$setOnInsert": {"first_ts": now().timestamp()}},
+                                           upsert=True)
+        raise HTTPException(401, "Invalid email or password.")
+    if user.get("status") == "blocked":
+        raise HTTPException(403, "Your account has been blocked. Contact support.")
+    if user.get("status") == "pending_verification" or not user.get("email_verified"):
+        code = await _issue_otp(email, "email_verify", "email", user.get("name"), email=email)
+        raise HTTPException(403, detail={"reason": "unverified", "email": email, "dev_otp": code,
+                                         "message": "Please verify your email. We sent a new code."})
+    await db.login_attempts.delete_one({"identifier": ident})
+    await audit_log(user["id"], "auth.login", "user", user["id"])
+    token = create_token(user["id"], user["role"], email)
+    return {"token": token, "user": _public_user(user)}
+
+
+@router.post("/auth/google")
+async def google_auth(body: GoogleBody):
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.get("https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                            headers={"X-Session-ID": body.session_id})
+        r.raise_for_status()
+        data = r.json()
+    except Exception:
+        raise HTTPException(401, "Google sign-in failed. Please try again.")
+    email = (data.get("email") or "").lower().strip()
+    if not email:
+        raise HTTPException(401, "Google account has no email.")
+    user = await db.users.find_one({"email": email})
+    if user:
+        await db.users.update_one({"id": user["id"]}, {"$set": {
+            "google_linked": True, "email_verified": True,
+            "status": "active" if user.get("status") == "pending_verification" else user.get("status", "active"),
+            "profile_picture": user.get("profile_picture") or data.get("picture"), "updated_at": now_iso()}})
+    else:
+        name = data.get("name") or email.split("@")[0]
+        parts = name.split(" ", 1)
+        user = {"id": gen_id("user_"), "email": email, "password_hash": None, "role": "customer",
+                "first_name": parts[0], "last_name": parts[1] if len(parts) > 1 else "", "name": name,
+                "mobile": None, "mobile_verified": False, "email_verified": True, "google_linked": True,
+                "status": "active", "profile_picture": data.get("picture"), "address": None,
+                "preferences": {}, "rewards_balance": 0, "created_at": now_iso(), "updated_at": now_iso()}
+        await db.users.insert_one(user)
+        cfg = await get_config()
+        bonus = cfg["rewards"].get("new_user_bonus", 0)
+        if bonus:
+            await db.rewards_transactions.insert_one({"id": gen_id(), "user_id": user["id"], "type": "earn",
+                                                      "reason": "Welcome bonus", "points": bonus,
+                                                      "status": "available", "created_at": now_iso()})
+            await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": bonus}})
+    fresh = await db.users.find_one({"email": email})
+    await audit_log(fresh["id"], "auth.google_login", "user", fresh["id"])
+    token = create_token(fresh["id"], fresh["role"], email)
+    return {"token": token, "user": _public_user(fresh)}
+
+
+@router.get("/auth/me")
+async def me(user=Depends(get_current_user)):
+    return _public_user(user)
+
+
+@router.post("/auth/logout")
+async def logout(user=Depends(get_current_user)):
+    await audit_log(user["id"], "auth.logout", "user", user["id"])
+    return {"message": "Logged out"}
+
+
+@router.post("/auth/forgot-password")
+async def forgot_password(body: ForgotBody):
+    email = body.email.lower().strip()
+    user = await db.users.find_one({"email": email})
+    if user and user.get("password_hash"):
+        code = await _issue_otp(email, "password_reset", "email", user.get("name"), email=email)
+        return {"message": "If an account exists, a reset code has been sent.", "dev_otp": code}
+    return {"message": "If an account exists, a reset code has been sent."}
+
+
+@router.post("/auth/reset-password")
+async def reset_password(body: ResetBody):
+    email = body.email.lower().strip()
+    if not _pw_ok(body.new_password):
+        raise HTTPException(400, "Password must be at least 8 characters and include letters and numbers.")
+    user = await db.users.find_one({"email": email})
+    if not user:
+        raise HTTPException(404, "Account not found")
+    await _verify_otp(email, "password_reset", body.otp)
+    await db.users.update_one({"id": user["id"]},
+                              {"$set": {"password_hash": hash_password(body.new_password), "updated_at": now_iso()}})
+    await audit_log(user["id"], "auth.password_reset", "user", user["id"])
+    return {"message": "Password reset successful. Please log in."}
+
+
+@router.post("/auth/change-password")
+async def change_password(body: ChangePwBody, user=Depends(get_current_user)):
+    full = await db.users.find_one({"id": user["id"]})
+    if not full.get("password_hash") or not verify_password(body.old_password, full["password_hash"]):
+        raise HTTPException(400, "Current password is incorrect.")
+    if not _pw_ok(body.new_password):
+        raise HTTPException(400, "Password must be at least 8 characters and include letters and numbers.")
+    await db.users.update_one({"id": user["id"]},
+                              {"$set": {"password_hash": hash_password(body.new_password), "updated_at": now_iso()}})
+    await audit_log(user["id"], "auth.password_changed", "user", user["id"])
+    return {"message": "Password changed successfully."}
+
+
+@router.post("/auth/change-contact/request")
+async def change_contact_request(body: ChangeContactReq, user=Depends(get_current_user)):
+    if body.field not in ("email", "mobile"):
+        raise HTTPException(400, "Invalid field")
+    value = body.value.lower().strip() if body.field == "email" else body.value.strip()
+    if body.field == "email":
+        dup = await db.users.find_one({"email": value, "id": {"$ne": user["id"]}})
+        if dup:
+            raise HTTPException(400, "This email is already in use.")
+    await db.users.update_one({"id": user["id"]}, {"$set": {f"pending_{body.field}": value}})
+    channel = "email" if body.field == "email" else "sms"
+    code = await _issue_otp(value, f"change_{body.field}", channel, user.get("name"),
+                            email=value if body.field == "email" else None)
+    return {"message": f"Verification code sent to your new {body.field}.", "dev_otp": code}
+
+
+@router.post("/auth/change-contact/verify")
+async def change_contact_verify(body: ChangeContactVerify, user=Depends(get_current_user)):
+    full = await db.users.find_one({"id": user["id"]})
+    new_val = full.get(f"pending_{body.field}")
+    if not new_val:
+        raise HTTPException(400, "No pending change found.")
+    await _verify_otp(new_val, f"change_{body.field}", body.otp)
+    updates = {body.field: new_val, f"{body.field}_verified": True, f"pending_{body.field}": None, "updated_at": now_iso()}
+    await db.users.update_one({"id": user["id"]}, {"$set": updates})
+    await audit_log(user["id"], f"auth.{body.field}_changed", "user", user["id"])
+    return {"message": f"Your {body.field} has been updated.", "value": new_val}

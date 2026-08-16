@@ -1,0 +1,33 @@
+{
+  "summary": "Comprehensive end-to-end backend and frontend testing of Eventra. Backend: 18/18 pytest test cases passing across auth (register/verify/forgot/reset/change password + welcome bonus), catalog/discovery, customer AI find (real events), booking engine (quote + WELCOME10 coupon + QR base64 tickets + rewards + cancel refund + reverse rewards), payment methods (masked card, verify/default/remove), organizer onboarding gating (fresh organizer -> publish 403 -> KYC submit -> agreement sign -> payout -> admin approve -> publish 200), AI event draft, organizer events CRUD (create/edit/publish/unpublish/duplicate/cancel), AI Package Builder full wizard (start with progress {current,total,remaining} -> answers -> Essential/Recommended/Premium packages -> refine -> purchase creates service order), copilot with real analytics, analytics + settlements, event-day check-in with duplicate-scan blocked (400), admin dashboard/config with live gst_percent propagation, services CRUD, legal versioning. Frontend: Landing loads with event cards, /login testids present, customer login -> /discover with featured-hero + 12 event cards, event detail -> book-now-btn -> inc-<catid> -> price-breakup + total-amount -> pay-btn -> /bookings/{id} with QR image rendered. /ask-ai renders ai-input + ai-send and returns ai-results. Organizer login -> /organizer dashboard, /organizer/events/new -> toggle-ai-create expands to reveal ai-prompt + ai-generate. AI Package Builder page at /organizer/package-builder -> pkg-start -> pkg-question + pkg-next visible with progress '1 of 5, 4 remaining'. Admin login -> /admin dashboard shows GMV/commission/customers/organizers.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Discover 'Trending in your city' card", "issue": "One event card shows broken/missing banner image placeholder (broken image icon)", "selector": "[data-testid^='event-card-']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Login / Auth page", "issues": ["Two DialogContent components missing aria-describedby (accessibility warning in console)"]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Verify the broken banner image on Discover 'Trending' section (one card fails to load its image asset).",
+    "Add aria-describedby (or DialogDescription) to Radix DialogContent to silence accessibility warning."
+  ],
+  "critical_code_review_comments": [
+    "routes_booking._compute uses event.get('is_free') fine but coupon min_amount is checked against subtotal before free-event short-circuit; benign because coupon codes typically won't be used for free events, but consider disabling coupon on free events explicitly.",
+    "routes_organizer.publish_event correctly gates on prof.status == 'approved'; no bypass observed."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100%", "frontend": "~95%"},
+  "seed_data_creation": "Created transient TEST_* users (customers/organizers), a TEST_SVC service, a TEST_crud event, TEST tos legal update, and one confirmed+refunded booking under demo customer. All prefixed TEST_ for easy cleanup; existing seed data left intact.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Admin: jaineel014@gmail.com/Admin@12345; Organizer: organizer@eventra.example/Organizer@123; Customer: customer@eventra.example/Customer@123 (from /app/memory/test_credentials.md).",
+  "context_for_next_testing_agent": "Backend tests parallelize across 2 xdist workers under /app/backend/pytest.ini. Note pydantic EmailStr rejects .test TLD; use example.com for synthetic emails. Backend lowercases emails on register - compare with .lower(). Publish gating flow requires demo admin to approve the freshly-created organizer within the test itself. AI endpoints (Gemini) take 5-15s; give generous timeouts. Frontend approve-org testid on Admin dashboard could only be verified when pending_approvals > 0; the onboarding test increments the counter but immediately approves so the button rarely shows.",
+  "rca_of_the_issue": "No critical issues found. All requested feature flows working."
+}
