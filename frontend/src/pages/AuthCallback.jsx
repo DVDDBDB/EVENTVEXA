@@ -17,10 +17,12 @@ export default function AuthCallback() {
     const hash = window.location.hash || "";
     const m = hash.match(/session_id=([^&]+)/);
     const sid = m ? decodeURIComponent(m[1]) : null;
+    // role is carried through the redirect URL query string (set at login time)
+    const role = new URLSearchParams(window.location.search).get("role");
     if (!sid) { navigate("/login", { replace: true }); return; }
     (async () => {
       try {
-        const u = await googleExchange(sid);
+        const u = await googleExchange(sid, role);
         window.history.replaceState(null, "", window.location.pathname);
         navigate(u.role === "admin" ? "/admin" : u.role === "organizer" ? "/organizer" : "/discover", { replace: true });
       } catch (e) {

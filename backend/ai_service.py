@@ -4,6 +4,11 @@ import logging
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 from event_utils import event_min_price, event_dates, event_cities
+from datetime import datetime, timezone
+
+
+def _today():
+    return datetime.now(timezone.utc).date().isoformat()
 
 logger = logging.getLogger("eventra.ai")
 
@@ -249,3 +254,54 @@ async def support_chat(message: str, faqs: list, user_name: str, session_id: str
         return {"reply": canned or "I'm not fully sure about that — let me connect you with our support team.",
                 "escalate": canned is None}
     return {"reply": data.get("reply"), "escalate": bool(data.get("escalate"))}
+
+
+# ---------------- Phase 3 AI helpers ----------------
+async def parse_coupon(command, session_id):
+    system = "You configure discount coupons for an Indian event platform. Output strict JSON only."
+    prompt = (f'Convert this into a coupon config. Command: "{command}". Today is {_today()}. '
+              'Return JSON with keys: code (UPPERCASE short, derive from intent), discount_type ("percent" or "flat"), '
+              'value (number), min_amount (number, 0 if none), max_discount (number or null), usage_limit (int or null; '
+              '"first 50 bookings" => 50), per_user_limit (int or null), starts_at (ISO datetime or null), '
+              'expires_at (ISO datetime or null; interpret "Friday midnight", "48 hours", "this weekend"), active (true).')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"code": "SAVE10", "discount_type": "percent", "value": 10, "min_amount": 0, "max_discount": None,
+                    "usage_limit": None, "per_user_limit": None, "starts_at": None, "expires_at": None, "active": True}
+
+
+async def invitation_message(title, occ, tone, session_id):
+    system = "You write short, warm event invitations for an Indian audience. Output strict JSON only."
+    prompt = (f'Write a {tone} invitation for "{title}" on {occ.get("date")} at {occ.get("venue")}, {occ.get("city")}. '
+              'Return JSON {"subject": short subject line, "message": 2-3 sentence invite that includes the literal '
+              'placeholder {name} for the guest name}.')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"subject": f"You're invited: {title}",
+                    "message": f"Hi {{name}}, we'd love to have you at {title} on {occ.get('date')} at {occ.get('venue')}. Please let us know if you can make it!"}
+
+
+async def rsvp_questions(title, genre, session_id):
+    system = "You suggest RSVP form questions for event organizers. Output strict JSON only."
+    prompt = (f'Suggest 3-4 useful RSVP questions for "{title}" (genre {genre}). Return a JSON array where each item is '
+              '{"id": short_snake_case, "label": the question, "type": "number"|"text"|"select"|"boolean", '
+              '"options": [strings] (only for select, else []), "required": boolean}. '
+              'Always include a party-size number question with id "party_size".')
+    data = await _json_complete(session_id, system, prompt)
+    if isinstance(data, dict):
+        data = data.get("questions") or data.get("items")
+    return data or [
+        {"id": "party_size", "label": "How many people are attending?", "type": "number", "options": [], "required": True},
+        {"id": "meal", "label": "Meal preference", "type": "select", "options": ["Veg", "Non-veg", "Jain", "No preference"], "required": False},
+        {"id": "children", "label": "Any children attending?", "type": "boolean", "options": [], "required": False}]
+
+
+async def organizer_command(command, genres, cities, session_id):
+    system = "You translate an organizer's natural-language request into an Eventra event setup. Output strict JSON only."
+    prompt = (f'Command: "{command}". Available genres: {genres}. Cities: {cities}. Today {_today()}. '
+              'Return JSON: {"action":"create_event"|"unknown", "event": {"title","description","genre",'
+              '"mode":"public"|"rsvp"|"invite_only"|"approval","is_free":bool,"requires_payment":bool,"city","venue",'
+              '"suggested_date":"YYYY-MM-DD","capacity":int,"ticket_categories":[{"name","type","price","quantity"}]}, '
+              '"note":"one-line plain summary"}. Rules: private birthday/party/family function => mode "rsvp" with NO '
+              'ticket_categories and is_free true; "invite only" => mode "invite_only"; "approve every ticket request '
+              'before payment" => mode "approval" (public, requires_payment true). Normal public sale => mode "public".')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"action": "unknown", "note": "Sorry, I couldn't understand that command."}

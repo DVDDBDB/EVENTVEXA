@@ -5,6 +5,7 @@ from typing import Optional, List
 from core import (db, gen_id, gen_pin, gen_code, now_iso, require_roles, get_config, audit_log, notify, clean)
 from event_utils import event_capacity, event_sold, event_cities, occs
 from routes_checkin import perform_scan
+from datetime import datetime, timedelta, timezone
 
 router = APIRouter()
 
@@ -171,7 +172,7 @@ def _norm_event(data, organizer_id, existing=None):
             "time": o.get("time", "19:00"), "venue": o.get("venue"), "address": o.get("address"),
             "city": o.get("city"), "status": o.get("status", "scheduled"),
             "mode": o.get("mode", "public"), "requires_payment": bool(o.get("requires_payment", True)),
-            "is_free": bool(o.get("is_free", False)), "ticket_categories": ocats})
+            "is_free": bool(o.get("is_free", False)), "on_sale": bool(o.get("on_sale", True)), "ticket_categories": ocats})
 
     ev = {
         "title": data.get("title", "Untitled Event"), "description": data.get("description", ""),
@@ -182,7 +183,10 @@ def _norm_event(data, organizer_id, existing=None):
         "faqs": data.get("faqs", []), "refund_policy": data.get("refund_policy"),
         "cancellation_policy": data.get("cancellation_policy"), "tags": data.get("tags", []),
         "seo": data.get("seo"), "promo_copy": data.get("promo_copy"),
-        "checkpoints": checkpoints, "occurrences": occurrences, "updated_at": now_iso(),
+        "checkpoints": checkpoints, "occurrences": occurrences,
+        "rsvp_questions": data.get("rsvp_questions", (existing or {}).get("rsvp_questions", [])),
+        "invitation_template": data.get("invitation_template", (existing or {}).get("invitation_template", {})),
+        "updated_at": now_iso(),
     }
     if existing and existing.get("checkin_code"):
         ev["checkin_code"] = existing["checkin_code"]
@@ -427,7 +431,8 @@ async def approve_request(rid: str, user=Depends(require_roles("organizer"))):
     r = await db.approval_requests.find_one({"id": rid, "organizer_id": user["id"]})
     if not r:
         raise HTTPException(404, "Request not found")
-    await db.approval_requests.update_one({"id": rid}, {"$set": {"status": "approved", "updated_at": now_iso()}})
+    exp = (datetime.now(timezone.utc) + timedelta(hours=48)).isoformat()
+    await db.approval_requests.update_one({"id": rid}, {"$set": {"status": "approved", "expires_at": exp, "updated_at": now_iso()}})
     await notify(r["user_id"], "email", "approval", "You're approved!",
                  f"Your request to attend {r['event_title']} was approved. Open the event to get your ticket.")
     return {"message": "Request approved.", "status": "approved"}

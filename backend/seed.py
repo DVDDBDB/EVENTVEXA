@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 from core import db, gen_id, gen_pin, gen_code, now_iso, hash_password, verify_password, logger
 
-SEED_VERSION = "phase2-v2"
+SEED_VERSION = "phase3-v2"
 
 
 def img(photo_id):
@@ -66,7 +66,8 @@ async def run_seed():
     marker = await db.config.find_one({"key": "seed_version"})
     if not marker or marker.get("value") != SEED_VERSION:
         for coll in ("events", "bookings", "tickets", "invoices", "waitlists", "invites",
-                     "approval_requests", "checkers", "service_orders", "ai_sessions"):
+                     "approval_requests", "checkers", "service_orders", "ai_sessions",
+                     "guests", "reviews", "likes", "wishlists", "event_coupons", "coupon_redemptions"):
             await db[coll].delete_many({})
         await db.config.update_one({"key": "seed_version"}, {"$set": {"value": SEED_VERSION}}, upsert=True)
         logger.info(f"Seed reset for {SEED_VERSION}")
@@ -92,7 +93,7 @@ async def run_seed():
 
     if await db.genres.count_documents({}) == 0:
         await db.genres.insert_many([{"id": gen_id("gen_"), "name": n, "icon": ic, "color": col,
-                                      "enabled": True, "order": i} for i, (n, ic, col) in enumerate(GENRES)])
+                                      "enabled": True, "header": i < 5, "order": i} for i, (n, ic, col) in enumerate(GENRES)])
 
     if await db.services.count_documents({}) == 0:
         docs = []
@@ -204,6 +205,7 @@ async def run_seed():
                 "email": "checker@eventra.example", "pin": "1234",
                 "event_ids": [concert["id"]], "checkpoint_ids": [], "active": True,
                 "created_by": "seed", "created_at": now_iso(), "updated_at": now_iso()})
+        await _seed_phase3(org_id, events)
 
 
 def _cat(name, typ, price, qty, sold, cp_ids, per_user=6, per_txn=6, low=15, waitlist=False):
@@ -235,7 +237,7 @@ async def _seed_events(org_id):
                 "time": spec.get("time", "19:00"), "venue": spec["venue"], "address": f"{spec['venue']}, {spec['city']}",
                 "city": spec["city"], "status": "scheduled", "mode": spec.get("mode", "public"),
                 "requires_payment": spec.get("requires_payment", True), "is_free": spec.get("is_free", False),
-                "ticket_categories": cats})
+                "on_sale": spec.get("on_sale", True), "ticket_categories": cats})
         return {
             "id": gen_id("evt_"), "organizer_id": org_id, "title": title, "description": desc,
             "highlights": ["Live experience", "Great venue", "Limited seats available"],
@@ -303,7 +305,7 @@ async def _seed_events(org_id):
         "Kids Carnival & Fun Fest", "Kids", img("1636717944794-858fe2fea698"), [img("1536331014686-7c8210a64010")],
         "A magical day of games, rides and shows for families. Free entry — just RSVP to confirm your spot.",
         ["kids", "family", "carnival", "weekend"], "All ages", False, ["Entry"],
-        [{"city": "Pune", "venue": "Amanora Park", "date": wknd, "mode": "rsvp", "is_free": True,
+        [{"city": "Pune", "venue": "Amanora Park", "date": wknd, "is_free": True,
           "cats": [{"name": "Family RSVP", "type": "Regular", "price": 0, "qty": 500, "sold": 220, "cp": None, "per_user": 6}]}]))
 
     docs.append(build(
@@ -328,9 +330,99 @@ async def _seed_events(org_id):
         "Improv Comedy Workshop", "Workshops", img("1511671782779-c97d3d27a1d4"), [],
         "Learn improv from professional comedians in this hands-on, beginner-friendly workshop. RSVP + pay to reserve.",
         ["workshop", "comedy", "improv", "learn"], "18+", False, ["Entry"],
-        [{"city": "Ahmedabad", "venue": "The Comedy Lab", "date": d(3), "mode": "rsvp", "requires_payment": True,
+        [{"city": "Ahmedabad", "venue": "The Comedy Lab", "date": d(3), "requires_payment": True,
           "cats": [{"name": "Participant", "type": "Regular", "price": 799, "qty": 40, "sold": 22, "cp": None, "per_user": 2}]}]))
 
     await db.events.insert_many([dict(e) for e in docs])
     logger.info(f"Seeded {len(docs)} demo events (occurrence schema)")
     return docs
+
+
+async def _seed_phase3(org_id, docs):
+    """Private RSVP + invite guests, event coupon, reviews, coming-soon (wishlist) demo."""
+    coupon_exp = (date.today() + timedelta(days=7)).isoformat() + "T23:59:59"
+
+    # Private RSVP birthday event (hidden guest-list)
+    bday_occ = gen_id("occ_")
+    bday = {
+        "id": gen_id("evt_"), "organizer_id": org_id, "title": "Aarav's 30th Birthday Bash",
+        "description": "A private birthday celebration — RSVP only for family and close friends.",
+        "highlights": ["Dinner & drinks", "Live DJ", "Midnight cake"], "banner": img("1530103862676-de8c9debad1d"),
+        "images": [], "video": None, "genre": "Others", "category": "Others", "age_restriction": "All ages",
+        "tags": ["private", "birthday", "rsvp"], "terms": "Private event. RSVP required.",
+        "faqs": [], "refund_policy": None, "cancellation_policy": None,
+        "checkpoints": [{"id": gen_id("cp_"), "name": "Entry", "order": 0}],
+        "occurrences": [{"id": bday_occ, "label": "", "date": d(8), "time": "19:30", "venue": "The Grand Ballroom",
+                         "address": "The Grand Ballroom, Ahmedabad", "city": "Ahmedabad", "status": "scheduled",
+                         "mode": "rsvp", "requires_payment": False, "is_free": True, "on_sale": True, "ticket_categories": []}],
+        "rsvp_questions": [
+            {"id": "party_size", "label": "How many people are attending?", "type": "number", "options": [], "required": True},
+            {"id": "meal", "label": "Meal preference", "type": "select", "options": ["Veg", "Non-veg", "Jain"], "required": False},
+            {"id": "song", "label": "Any song request for the DJ?", "type": "text", "options": [], "required": False}],
+        "invitation_template": {"subject": "You're invited to Aarav's 30th!",
+                                "message": "Hi {name}, you're invited to Aarav's 30th Birthday Bash on " + d(8) + " at The Grand Ballroom. Please RSVP!"},
+        "is_featured": False, "status": "published", "promo_copy": "", "seo": {},
+        "checkin_code": gen_code(6), "checkin_pin": gen_pin(4), "rating_avg": 0, "rating_count": 0,
+        "created_at": now_iso(), "updated_at": now_iso(), "published_at": now_iso()}
+    await db.events.insert_one(dict(bday))
+    for name, mob, em, st, ans in [
+        ("Priya Patel", "+919820000011", "priya@example.com", "attending", {"party_size": 2, "meal": "Veg"}),
+        ("Rahul Mehta", "+919820000012", "rahul@example.com", "maybe", {}),
+        ("Sana Khan", "+919820000013", "sana@example.com", None, None),
+        ("Vikram Rao", "+919820000014", "vikram@example.com", "not_attending", {})]:
+        resp = {"status": st, "custom_answers": ans or {}, "responded_at": now_iso()} if st else None
+        await db.guests.insert_one({"id": gen_id("gst_"), "organizer_id": org_id, "event_id": bday["id"],
+                                    "occurrence_id": bday_occ, "name": name, "mobile": mob, "email": em,
+                                    "token": gen_id() + gen_id()[:6], "invite_status": "responded" if st else "sent",
+                                    "response": resp, "sent_at": now_iso(), "created_at": now_iso(), "updated_at": now_iso()})
+
+    # Invite-only Gala: add template + guests
+    gala = next((e for e in docs if "Gala" in e["title"]), None)
+    if gala:
+        gocc = gala["occurrences"][0]["id"]
+        await db.events.update_one({"id": gala["id"]}, {"$set": {
+            "invitation_template": {"subject": "Your exclusive invitation",
+                                    "message": "Hi {name}, you're personally invited to the Midnight Gala. Please confirm your spot."},
+            "rsvp_questions": [{"id": "party_size", "label": "Number attending", "type": "number", "options": [], "required": True}]}})
+        for name, mob, em in [("Ananya Iyer", "+919820000021", "ananya@example.com"),
+                              ("Karan Singh", "+919820000022", "karan@example.com")]:
+            await db.guests.insert_one({"id": gen_id("gst_"), "organizer_id": org_id, "event_id": gala["id"],
+                                        "occurrence_id": gocc, "name": name, "mobile": mob, "email": em,
+                                        "token": gen_id() + gen_id()[:6], "invite_status": "sent", "response": None,
+                                        "sent_at": now_iso(), "created_at": now_iso(), "updated_at": now_iso()})
+
+    # Event coupon for Sufi Nights + reviews
+    sufi = next((e for e in docs if "Sufi" in e["title"]), None)
+    if sufi:
+        await db.event_coupons.insert_one({"id": gen_id("ecp_"), "organizer_id": org_id, "event_id": sufi["id"],
+                                           "code": "SUFI20", "discount_type": "percent", "value": 20, "categories": [],
+                                           "min_amount": 0, "max_discount": 500, "usage_limit": 100, "per_user_limit": 2,
+                                           "starts_at": None, "expires_at": coupon_exp, "active": True, "used_count": 0,
+                                           "created_at": now_iso(), "updated_at": now_iso()})
+        for name, rating, text in [("Aarav Shah", 5, "Magical evening — the Platinum lounge was worth it!"),
+                                   ("Meera Joshi", 4, "Great music and atmosphere by the riverfront.")]:
+            await db.reviews.insert_one({"id": gen_id("rev_"), "event_id": sufi["id"], "user_id": gen_id("user_"),
+                                         "user_name": name, "rating": rating, "text": text, "status": "published",
+                                         "reports": [], "created_at": now_iso(), "updated_at": now_iso()})
+        await db.events.update_one({"id": sufi["id"]}, {"$set": {"rating_avg": 4.5, "rating_count": 2}})
+
+    # Coming-soon event (tickets not yet on sale) for wishlist / notify-me
+    soon_occ = gen_id("occ_")
+    soon = {
+        "id": gen_id("evt_"), "organizer_id": org_id, "title": "Arijit Singh Live — India Tour",
+        "description": "The wait is almost over. Tickets open soon — add to your wishlist to be notified first.",
+        "highlights": ["Full live band", "2.5 hour set"], "banner": img("1493225457124-a3eb161ffa5f"),
+        "images": [], "video": None, "genre": "Concert", "category": "Concert", "age_restriction": "All ages",
+        "tags": ["concert", "coming soon", "music"], "terms": "Tickets on sale soon.",
+        "faqs": [], "refund_policy": None, "cancellation_policy": None,
+        "checkpoints": [{"id": gen_id("cp_"), "name": "Entry", "order": 0}],
+        "occurrences": [{"id": soon_occ, "label": "", "date": d(40), "time": "19:00", "venue": "DY Patil Stadium",
+                         "address": "DY Patil Stadium, Mumbai", "city": "Mumbai", "status": "scheduled", "mode": "public",
+                         "requires_payment": True, "is_free": False, "on_sale": False,
+                         "ticket_categories": [_cat("General", "Regular", 1999, 5000, 0, [], 6, 6, 100, True)]}],
+        "rsvp_questions": [], "invitation_template": {}, "is_featured": True, "status": "published",
+        "promo_copy": "Coming soon!", "seo": {}, "checkin_code": gen_code(6), "checkin_pin": gen_pin(4),
+        "rating_avg": 0, "rating_count": 0, "created_at": now_iso(), "updated_at": now_iso(), "published_at": now_iso()}
+    soon["occurrences"][0]["ticket_categories"][0]["checkpoint_ids"] = [soon["checkpoints"][0]["id"]]
+    await db.events.insert_one(dict(soon))
+    logger.info("Seeded Phase 3 demo data (RSVP guests, invite guests, coupon, reviews, coming-soon)")

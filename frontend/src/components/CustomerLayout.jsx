@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
-import { Sparkle, MapPin, List, SignOut, Ticket, Gift, CreditCard, Gear, Question, Receipt, CaretDown, NavigationArrow } from "@phosphor-icons/react";
+import { Sparkle, MapPin, SignOut, Ticket, Gift, CreditCard, Gear, Question, Receipt, CaretDown, NavigationArrow, Heart } from "@phosphor-icons/react";
 import { Logo } from "./shared";
 import { Button } from "./ui/button";
 import { useConfig, getSavedCity, saveCity } from "../lib/useConfig";
 import { useAuth } from "../context/AuthContext";
+import { detectLocationCity } from "../lib/geo";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel,
 } from "./ui/dropdown-menu";
@@ -12,11 +13,12 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "./ui/select";
 import { toast } from "sonner";
+import api from "../lib/api";
 import AIChatbot from "./AIChatbot";
 
 const MENU = [
   { to: "/bookings", label: "My Bookings", icon: Receipt },
-  { to: "/tickets", label: "My Tickets", icon: Ticket },
+  { to: "/saved", label: "Saved Events", icon: Heart },
   { to: "/rewards", label: "Event Credits", icon: Gift },
   { to: "/payment-methods", label: "Payment Methods", icon: CreditCard },
   { to: "/settings", label: "Account Settings", icon: Gear },
@@ -29,17 +31,31 @@ export default function CustomerLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [city, setCity] = useState(getSavedCity());
+  const [headerGenres, setHeaderGenres] = useState([]);
+  const [detecting, setDetecting] = useState(false);
+
+  useEffect(() => {
+    api.get("/genres/header").then((r) => setHeaderGenres(r.data || [])).catch(() => {});
+  }, []);
+
+  const applyCity = (c) => {
+    setCity(c); saveCity(c);
+    if (location.pathname === "/discover") navigate(0);
+  };
 
   const onCity = (c) => {
     if (c === "__gps__") {
-      navigator.geolocation?.getCurrentPosition(
-        () => toast.success("Location detected. Showing nearby cities."),
-        () => toast.error("Couldn't access your location.")
-      );
+      setDetecting(true);
+      detectLocationCity(cities)
+        .then(({ detected, matched }) => {
+          if (matched) { toast.success(`Showing events near ${matched}.`); applyCity(matched); }
+          else toast.error(`We don't cover ${detected || "your area"} yet. Please pick a city.`);
+        })
+        .catch(() => toast.error("Couldn't access your location. Please allow location access or pick a city."))
+        .finally(() => setDetecting(false));
       return;
     }
-    setCity(c); saveCity(c);
-    if (location.pathname === "/discover") navigate(0);
+    applyCity(c);
   };
 
   const initials = (user?.name || user?.email || "U").slice(0, 2).toUpperCase();
@@ -57,11 +73,22 @@ export default function CustomerLayout() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__gps__"><span className="inline-flex items-center gap-2"><NavigationArrow size={14} /> Use my location</span></SelectItem>
+                <SelectItem value="__gps__" data-testid="use-my-location">
+                  <span className="inline-flex items-center gap-2"><NavigationArrow size={14} /> {detecting ? "Detecting…" : "Use my location"}</span>
+                </SelectItem>
                 {cities.map((c) => <SelectItem key={c.id} value={c.name} data-testid={`city-opt-${c.name}`}>{c.name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
+
+          <nav className="hidden lg:flex items-center gap-1 ml-3" data-testid="header-genres">
+            {headerGenres.map((g) => (
+              <Link key={g.id} to={`/discover?genre=${encodeURIComponent(g.name)}`} data-testid={`header-genre-${g.name}`}
+                className="px-3 h-9 inline-flex items-center rounded-full text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
+                {g.name}
+              </Link>
+            ))}
+          </nav>
 
           <div className="flex-1" />
 

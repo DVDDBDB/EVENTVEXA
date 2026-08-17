@@ -2,6 +2,7 @@ import React from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Toaster } from "./components/ui/sonner";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { SocialProvider } from "./context/SocialContext";
 import { PageLoader } from "./components/shared";
 import ErrorBoundary from "./components/ErrorBoundary";
 
@@ -12,6 +13,7 @@ import AuthCallback from "./pages/AuthCallback";
 import LegalPage from "./pages/LegalPage";
 import PublicTicket from "./pages/PublicTicket";
 import CheckerPortal from "./pages/CheckerPortal";
+import RsvpResponse from "./pages/RsvpResponse";
 
 // customer
 import CustomerLayout from "./components/CustomerLayout";
@@ -19,7 +21,7 @@ import Discovery from "./pages/customer/Discovery";
 import EventDetail from "./pages/customer/EventDetail";
 import MyBookings from "./pages/customer/MyBookings";
 import BookingDetail from "./pages/customer/BookingDetail";
-import Tickets from "./pages/customer/Tickets";
+import Saved from "./pages/customer/Saved";
 import Rewards from "./pages/customer/Rewards";
 import PaymentMethods from "./pages/customer/PaymentMethods";
 import AccountSettings from "./pages/customer/AccountSettings";
@@ -39,6 +41,8 @@ import Settlements from "./pages/organizer/Settlements";
 import Checkin from "./pages/organizer/Checkin";
 import Onboarding from "./pages/organizer/Onboarding";
 import AccessControl from "./pages/organizer/AccessControl";
+import Coupons from "./pages/organizer/Coupons";
+import Guests from "./pages/organizer/Guests";
 
 // admin
 import AdminLayout from "./pages/admin/AdminLayout";
@@ -76,6 +80,7 @@ function AppRouter() {
       <Route path="/legal/:slug" element={<LegalPage />} />
       <Route path="/events/:id" element={<EventDetail />} />
       <Route path="/t/:token" element={<PublicTicket />} />
+      <Route path="/rsvp/:token" element={<RsvpResponse />} />
       <Route path="/scan" element={<CheckerPortal />} />
 
       {/* customer */}
@@ -84,7 +89,7 @@ function AppRouter() {
         <Route path="/ask-ai" element={<AskAI />} />
         <Route path="/bookings" element={<MyBookings />} />
         <Route path="/bookings/:id" element={<BookingDetail />} />
-        <Route path="/tickets" element={<Tickets />} />
+        <Route path="/saved" element={<Saved />} />
         <Route path="/rewards" element={<Rewards />} />
         <Route path="/payment-methods" element={<PaymentMethods />} />
         <Route path="/settings" element={<AccountSettings />} />
@@ -97,6 +102,8 @@ function AppRouter() {
         <Route path="events" element={<MyEvents />} />
         <Route path="events/new" element={<EventEditor />} />
         <Route path="events/:id/edit" element={<EventEditor />} />
+        <Route path="coupons" element={<Coupons />} />
+        <Route path="guests" element={<Guests />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="services" element={<Services />} />
         <Route path="package-builder" element={<PackageBuilder />} />
@@ -130,12 +137,14 @@ function AppRouter() {
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <ErrorBoundary>
-          <AppRouter />
-        </ErrorBoundary>
-        <Toaster position="top-center" richColors />
-      </BrowserRouter>
+      <SocialProvider>
+        <BrowserRouter>
+          <ErrorBoundary>
+            <AppRouter />
+          </ErrorBoundary>
+          <Toaster position="top-center" richColors />
+        </BrowserRouter>
+      </SocialProvider>
     </AuthProvider>
   );
 }

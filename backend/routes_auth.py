@@ -44,6 +44,7 @@ class LoginBody(BaseModel):
 
 class GoogleBody(BaseModel):
     session_id: str
+    role: Optional[str] = None
 
 
 class ForgotBody(BaseModel):
@@ -241,7 +242,8 @@ async def google_auth(body: GoogleBody):
     else:
         name = data.get("name") or email.split("@")[0]
         parts = name.split(" ", 1)
-        user = {"id": gen_id("user_"), "email": email, "password_hash": None, "role": "customer",
+        role = body.role if body.role in ("customer", "organizer") else "customer"
+        user = {"id": gen_id("user_"), "email": email, "password_hash": None, "role": role,
                 "first_name": parts[0], "last_name": parts[1] if len(parts) > 1 else "", "name": name,
                 "mobile": None, "mobile_verified": False, "email_verified": True, "google_linked": True,
                 "status": "active", "profile_picture": data.get("picture"), "address": None,
@@ -386,3 +388,31 @@ async def mobile_login_verify(body: MobileVerifyBody):
     await audit_log(user["id"], "auth.mobile_login", "user", user["id"])
     token = create_token(user["id"], user["role"], user["email"])
     return {"token": token, "user": _public_user(fresh)}
+
+
+class MobileSignupBody(BaseModel):
+    mobile: str
+    name: str
+    role: Optional[str] = "customer"
+
+
+@router.post("/auth/mobile/signup")
+async def mobile_signup(body: MobileSignupBody):
+    mobile = _norm_mobile(body.mobile)
+    if len(mobile) < 8:
+        raise HTTPException(400, "Enter a valid mobile number including country code (e.g. +91…).")
+    if await db.users.find_one({"mobile": mobile}):
+        raise HTTPException(400, "This mobile number is already registered. Please log in instead.")
+    role = body.role if body.role in ("customer", "organizer") else "customer"
+    name = (body.name or "").strip() or "Guest"
+    parts = name.split(" ", 1)
+    placeholder_email = f"{mobile.lstrip('+')}@mobile.eventra"
+    user = {"id": gen_id("user_"), "email": placeholder_email, "password_hash": None, "role": role,
+            "first_name": parts[0], "last_name": parts[1] if len(parts) > 1 else "", "name": name,
+            "mobile": mobile, "mobile_verified": False, "email_verified": False, "google_linked": False,
+            "status": "active", "rewards_balance": 0, "preferences": {}, "address": None,
+            "created_at": now_iso(), "updated_at": now_iso()}
+    await db.users.insert_one(user)
+    await audit_log(user["id"], "auth.mobile_signup", "user", user["id"])
+    code = await _issue_otp(mobile, "mobile_login", "sms", name)
+    return {"message": "Account created. Enter the OTP sent to your mobile (simulated).", "dev_otp": code}

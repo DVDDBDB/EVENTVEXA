@@ -1,12 +1,14 @@
 import React from "react";
 import DashboardLayout from "../../components/DashboardLayout";
 import AIChatbot from "../../components/AIChatbot";
-import { Gauge, CalendarBlank, PlusCircle, Sparkle, Robot, ChartBar, Storefront, Bank, QrCode, IdentificationCard, Lifebuoy, ShieldCheck } from "@phosphor-icons/react";
+import { Gauge, CalendarBlank, PlusCircle, Sparkle, Robot, ChartBar, Storefront, Bank, QrCode, IdentificationCard, Lifebuoy, ShieldCheck, Tag, Users } from "@phosphor-icons/react";
 
 const ORG_NAV = [
   { to: "/organizer", label: "Dashboard", icon: Gauge, end: true },
   { to: "/organizer/events", label: "My Events", icon: CalendarBlank },
   { to: "/organizer/events/new", label: "Create Event", icon: PlusCircle },
+  { to: "/organizer/coupons", label: "Coupons", icon: Tag },
+  { to: "/organizer/guests", label: "Guests & RSVP", icon: Users },
   { to: "/organizer/package-builder", label: "AI Package Builder", icon: Sparkle },
   { to: "/organizer/copilot", label: "AI Copilot", icon: Robot },
   { to: "/organizer/analytics", label: "Analytics", icon: ChartBar },

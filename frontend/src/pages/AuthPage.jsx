@@ -1,22 +1,35 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Sparkle, ArrowLeft, GoogleLogo, EnvelopeSimple, LockKey, CheckCircle, DeviceMobile } from "@phosphor-icons/react";
+import { Sparkle, ArrowLeft, GoogleLogo, EnvelopeSimple, LockKey, DeviceMobile, User } from "@phosphor-icons/react";
 import { Logo } from "../components/shared";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { toast } from "sonner";
 import api, { apiErr } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 
+const COUNTRY_CODES = [
+  { code: "+91", name: "India" },
+  { code: "+1", name: "USA" },
+  { code: "+44", name: "UK" },
+  { code: "+971", name: "UAE" },
+  { code: "+65", name: "Singapore" },
+  { code: "+61", name: "Australia" },
+];
+
+const composeMobile = (code, num) => code + (num || "").replace(/\D/g, "").replace(/^0+/, "");
+
 export default function AuthPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { user, login, register, verifyOtp, mobileVerify } = useAuth();
+  const { user, login, register, verifyOtp, mobileSignup, mobileVerify } = useAuth();
   const [mode, setMode] = useState(params.get("mode") === "register" ? "register" : "login");
   const [role, setRole] = useState(params.get("role") === "organizer" ? "organizer" : "customer");
-  const [form, setForm] = useState({ email: "", password: "", otp: "", first_name: "", last_name: "", new_password: "", mobile: "" });
+  const [regMethod, setRegMethod] = useState("email"); // email | mobile
+  const [form, setForm] = useState({ email: "", password: "", otp: "", first_name: "", last_name: "", new_password: "", name: "", mobileNum: "", mobile: "", code: "+91" });
   const [loading, setLoading] = useState(false);
   const [devOtp, setDevOtp] = useState("");
   const [cooldown, setCooldown] = useState(0);
@@ -55,6 +68,7 @@ export default function AuthPage() {
   };
 
   const doRegister = async () => {
+    if (regMethod === "mobile") return doMobileSignup();
     setLoading(true);
     try {
       const data = await register({ email: form.email, password: form.password, role });
@@ -107,11 +121,23 @@ export default function AuthPage() {
   };
 
   const doMobileRequest = async () => {
+    const mobile = composeMobile(form.code, form.mobileNum);
     setLoading(true);
     try {
-      const { data } = await api.post("/auth/mobile/request", { mobile: form.mobile });
-      setDevOtp(data.dev_otp || ""); setMode("mobile-otp"); setCooldown(data.cooldown || 30);
+      const { data } = await api.post("/auth/mobile/request", { mobile });
+      setForm((f) => ({ ...f, mobile })); setDevOtp(data.dev_otp || ""); setMode("mobile-otp"); setCooldown(data.cooldown || 30);
       toast.success("OTP sent to your mobile (simulated).");
+    } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
+  };
+
+  const doMobileSignup = async () => {
+    const mobile = composeMobile(form.code, form.mobileNum);
+    if (!form.name.trim()) { toast.error("Please enter your name."); return; }
+    setLoading(true);
+    try {
+      const data = await mobileSignup(mobile, form.name.trim(), role);
+      setForm((f) => ({ ...f, mobile })); setDevOtp(data.dev_otp || ""); setMode("mobile-otp"); setCooldown(30);
+      toast.success("Account created. Enter the code sent to your mobile.");
     } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
   };
 
@@ -123,7 +149,9 @@ export default function AuthPage() {
 
   const googleLogin = () => {
     // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    const redirectUrl = window.location.origin + "/discover";
+    // Role is carried through the redirect URL so Google sign-ups keep the chosen Organizer/Customer role.
+    const roleQuery = mode === "register" ? `?role=${role}` : "";
+    const redirectUrl = window.location.origin + "/discover" + roleQuery;
     window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
   };
 
@@ -132,6 +160,20 @@ export default function AuthPage() {
     name: "Tell us your name", forgot: "Reset your password", reset: "Set a new password",
     mobile: "Log in with mobile", "mobile-otp": "Enter the code",
   };
+
+  const CountryCode = () => (
+    <Select value={form.code} onValueChange={(v) => setForm((f) => ({ ...f, code: v }))}>
+      <SelectTrigger data-testid="country-code" className="w-[110px] h-11 shrink-0"><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {COUNTRY_CODES.map((c) => (
+          <SelectItem key={c.code} value={c.code} data-testid={`cc-${c.code}`}>{c.name} {c.code}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+
+  const submitFn = { login: doLogin, register: doRegister, otp: doVerify, name: doName, forgot: doForgot, reset: doReset, mobile: doMobileRequest, "mobile-otp": doMobileVerify }[mode];
+  const submitLabel = { login: "Log in", register: regMethod === "mobile" ? "Sign up with mobile" : "Create account", otp: "Verify", name: "Continue", forgot: "Send reset code", reset: "Reset password", mobile: "Send OTP", "mobile-otp": "Verify & log in" }[mode];
 
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-background">
@@ -159,25 +201,59 @@ export default function AuthPage() {
           <h1 className="font-heading text-3xl font-semibold tracking-tight">{titles[mode]}</h1>
 
           {mode === "register" && (
-            <div className="mt-6 grid grid-cols-2 gap-2 p-1 rounded-full bg-muted">
-              {["customer", "organizer"].map((r) => (
-                <button key={r} onClick={() => setRole(r)} data-testid={`role-${r}`}
-                  className={`h-9 rounded-full text-sm font-semibold capitalize transition-colors ${role === r ? "bg-foreground text-background" : "text-muted-foreground"}`}>
-                  {r}
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="mt-6 grid grid-cols-2 gap-2 p-1 rounded-full bg-muted">
+                {["customer", "organizer"].map((r) => (
+                  <button key={r} onClick={() => setRole(r)} data-testid={`role-${r}`}
+                    className={`h-9 rounded-full text-sm font-semibold capitalize transition-colors ${role === r ? "bg-foreground text-background" : "text-muted-foreground"}`}>
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2 p-1 rounded-full bg-muted">
+                {[["email", "Email"], ["mobile", "Mobile"]].map(([v, l]) => (
+                  <button key={v} onClick={() => setRegMethod(v)} data-testid={`reg-method-${v}`}
+                    className={`h-9 rounded-full text-sm font-semibold transition-colors ${regMethod === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
 
           {devOtp && ["otp", "reset", "mobile-otp"].includes(mode) && (
             <div className="mt-5 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm" data-testid="dev-otp-hint">
               <span className="font-semibold text-primary">Demo OTP:</span> <span className="font-mono text-lg tracking-widest">{devOtp}</span>
-              <div className="text-xs text-muted-foreground mt-0.5">Also emailed to you. (Shown for demo/testing.)</div>
+              <div className="text-xs text-muted-foreground mt-0.5">Also sent to you. (Shown for demo/testing.)</div>
             </div>
           )}
 
           <div className="mt-6 space-y-4">
-            {["login", "register", "forgot"].includes(mode) && (
+            {mode === "register" && regMethod === "mobile" && (
+              <div>
+                <Label>Full name</Label>
+                <div className="relative mt-1.5">
+                  <User size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <Input data-testid="signup-name-input" value={form.name} onChange={set("name")} placeholder="Your name" className="pl-10 h-11" />
+                </div>
+              </div>
+            )}
+
+            {(mode === "mobile" || (mode === "register" && regMethod === "mobile")) && (
+              <div>
+                <Label>Mobile number</Label>
+                <div className="flex gap-2 mt-1.5">
+                  <CountryCode />
+                  <div className="relative flex-1">
+                    <DeviceMobile size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <Input data-testid="mobile-input" value={form.mobileNum} onChange={set("mobileNum")} placeholder="98xxxxxxxx" className="pl-10 h-11" />
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">We'll send a one-time code via SMS (simulated for demo).</p>
+              </div>
+            )}
+
+            {(["login", "forgot"].includes(mode) || (mode === "register" && regMethod === "email")) && (
               <div>
                 <Label>Email</Label>
                 <div className="relative mt-1.5">
@@ -186,7 +262,7 @@ export default function AuthPage() {
                 </div>
               </div>
             )}
-            {["login", "register"].includes(mode) && (
+            {(mode === "login" || (mode === "register" && regMethod === "email")) && (
               <div>
                 <Label>Password</Label>
                 <div className="relative mt-1.5">
@@ -196,16 +272,7 @@ export default function AuthPage() {
                 {mode === "register" && <p className="text-xs text-muted-foreground mt-1">Min 8 chars with letters and numbers.</p>}
               </div>
             )}
-            {mode === "mobile" && (
-              <div>
-                <Label>Mobile number</Label>
-                <div className="relative mt-1.5">
-                  <DeviceMobile size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <Input data-testid="mobile-input" value={form.mobile} onChange={set("mobile")} placeholder="+91 98xxxxxxxx" className="pl-10 h-11" />
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">We'll send a one-time code via SMS (simulated for demo).</p>
-              </div>
-            )}
+
             {["otp", "reset", "mobile-otp"].includes(mode) && (
               <div>
                 <Label>Verification code</Label>
@@ -230,9 +297,8 @@ export default function AuthPage() {
 
             {mode === "login" && <button onClick={() => setMode("forgot")} className="text-sm text-primary" data-testid="forgot-link">Forgot password?</button>}
 
-            <Button data-testid="auth-submit" onClick={{ login: doLogin, register: doRegister, otp: doVerify, name: doName, forgot: doForgot, reset: doReset, mobile: doMobileRequest, "mobile-otp": doMobileVerify }[mode]}
-              disabled={loading} className="w-full h-11 rounded-full">
-              {loading ? "Please wait…" : { login: "Log in", register: "Create account", otp: "Verify", name: "Continue", forgot: "Send reset code", reset: "Reset password", mobile: "Send OTP", "mobile-otp": "Verify & log in" }[mode]}
+            <Button data-testid="auth-submit" onClick={submitFn} disabled={loading} className="w-full h-11 rounded-full">
+              {loading ? "Please wait…" : submitLabel}
             </Button>
 
             {["login", "register"].includes(mode) && (

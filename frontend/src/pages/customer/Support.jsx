@@ -72,7 +72,7 @@ export default function Support() {
       <div className="flex items-center justify-between mt-10 mb-4">
         <h2 className="font-heading text-xl font-semibold">Your support tickets</h2>
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild><Button className="rounded-full" data-testid="new-ticket-btn"><Plus className="mr-1.5" /> New ticket</Button></DialogTrigger>
+          <DialogTrigger asChild><Button className="rounded-full" data-testid="new-ticket-btn"><Plus className="mr-1.5" /> New Support Ticket</Button></DialogTrigger>
           <DialogContent>
             <DialogHeader><DialogTitle>Raise a support ticket</DialogTitle></DialogHeader>
             <div className="space-y-3">

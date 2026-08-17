@@ -16,6 +16,7 @@ from core import db
 import seed
 import routes_auth, routes_profile, routes_catalog, routes_booking
 import routes_organizer, routes_ai, routes_admin, routes_support, routes_checkin
+import routes_guests, routes_coupons, routes_social
 
 app = FastAPI(title="Eventra API")
 api_router = APIRouter(prefix="/api")
@@ -27,7 +28,8 @@ async def root():
 
 
 for mod in (routes_auth, routes_catalog, routes_profile, routes_booking,
-            routes_organizer, routes_ai, routes_admin, routes_support, routes_checkin):
+            routes_organizer, routes_ai, routes_admin, routes_support, routes_checkin,
+            routes_guests, routes_coupons, routes_social):
     api_router.include_router(mod.router)
 
 app.include_router(api_router)
@@ -50,6 +52,11 @@ async def startup():
         await db.tickets.create_index("code")
         await db.tickets.create_index("share_token")
         await db.invites.create_index("token")
+        await db.guests.create_index("token")
+        await db.event_coupons.create_index("event_id")
+        await db.reviews.create_index("event_id")
+        await db.wishlists.create_index("user_id")
+        await db.likes.create_index("user_id")
     except Exception as e:
         logger.warning(f"Index setup: {e}")
     await seed.run_seed()

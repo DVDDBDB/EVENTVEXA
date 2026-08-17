@@ -433,3 +433,31 @@ async def a_create_checker(body: dict, user=Depends(admin_dep)):
 async def a_delete_checker(cid: str, user=Depends(admin_dep)):
     await db.checkers.delete_one({"id": cid})
     return {"message": "Checker removed."}
+
+
+# ---------------- Reviews moderation ----------------
+@router.get("/admin/reviews")
+async def a_reviews(status: Optional[str] = None, user=Depends(admin_dep)):
+    q = {} if not status else {"status": status}
+    revs = await db.reviews.find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    for r in revs:
+        e = await db.events.find_one({"id": r["event_id"]}, {"_id": 0})
+        r["event_title"] = (e or {}).get("title")
+        r["report_count"] = len(r.get("reports", []))
+    return {"reviews": revs}
+
+
+@router.post("/admin/reviews/{rid}/moderate")
+async def a_moderate_review(rid: str, body: dict, user=Depends(admin_dep)):
+    status = {"hide": "hidden", "publish": "published"}.get(body.get("action"))
+    if not status:
+        raise HTTPException(400, "Invalid action")
+    r = await db.reviews.find_one({"id": rid})
+    if not r:
+        raise HTTPException(404, "Review not found")
+    await db.reviews.update_one({"id": rid}, {"$set": {"status": status}})
+    published = await db.reviews.find({"event_id": r["event_id"], "status": "published"}, {"_id": 0}).to_list(5000)
+    avg = round(sum(x["rating"] for x in published) / len(published), 1) if published else 0
+    await db.events.update_one({"id": r["event_id"]}, {"$set": {"rating_avg": avg, "rating_count": len(published)}})
+    await audit_log(user["id"], "review.moderated", "review", rid, {"status": status})
+    return {"message": f"Review {status}."}

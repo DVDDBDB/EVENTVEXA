@@ -27,6 +27,18 @@ Build a production-ready, AI-first Event Management, Discovery, Ticketing and Or
 - Admin: Dashboard, Organizers approval workflow (approve/reject/correction/suspend/block), Users, Events moderation (feature/unpublish), Services & Pricing manager (dynamic pricing models, instant reflect), Business Rules config (GST/fees/rewards, no-code), Genres/Cities/Coupons, CMS/Legal (versioned)/Competitors, Finance, Support tickets.
 - Invoices across tickets/services/refunds; rewards adjust on cancel; audit logging.
 
+## Phase 3 — Implemented (2026-08-17)
+Backend (14/14 pytest passed) + Frontend (compiles clean; 53/53 API contract checks passed via requests). Playwright UI automation blocked by preview edge bot-detection on XHR — verified via server-side contract tests + static render.
+- **Auth**: Mobile signup + OTP (`/auth/mobile/signup`), country-code selector (+91 default), Google OAuth role preservation (role carried via redirect query → AuthCallback exchanges with role). AuthPage rewritten (email/mobile method toggle in register).
+- **Header genres**: top-5 admin-selected genres in customer header (`/genres/header`) → link to `/discover?genre=X`; Discovery reads genre from URL.
+- **Location**: "Use my location" via BigDataCloud client-side reverse geocode → nearest supported city (`lib/geo.js`).
+- **Engagement**: Like/favourite + Wishlist/Notify + Share (native + WhatsApp/Email/SMS/copy via `ShareMenu`) on EventCard & EventDetail. Verified-booker Reviews (write/update anytime, ratings distribution, report/moderation). `SocialContext` centralizes like/wishlist state. New `Saved` page (Liked + Wishlist tabs).
+- **Merged "My Bookings"**: single section with Bookings | Tickets toggle (QR M-tickets + share/copy inline).
+- **Event modes UI**: Private RSVP + Invite-only (public `/rsvp/:token` response page `RsvpResponse.jsx`), Public-approval request→approve→pay flow in EventDetail.
+- **Organizer**: `Coupons.jsx` (event-scoped coupon CRUD + AI draft, validated at checkout) and `Guests.jsx` (add/bulk-import with duplicate-skip, send invitations, copy RSVP links, RSVP form config with AI questions + AI invitation, RSVP analytics). New nav items.
+- **Support**: "New Ticket" → "New Support Ticket".
+- New backend routes (already tested): routes_coupons, routes_guests, routes_social; mobile signup in routes_auth.
+
 ## MOCKED / SIMULATED (highlight)
 - Payments: simulated success (Razorpay-ready abstraction). No real charge.
 - SMS/WhatsApp: simulated + logged; OTP also returned as dev_otp.

@@ -1,15 +1,18 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { MapPin, CalendarBlank, Clock, Minus, Plus, Ticket, ShieldCheck, ArrowLeft, Tag, Gift, LockKey, ShareNetwork, HourglassMedium, CheckCircle, Confetti } from "@phosphor-icons/react";
+import { MapPin, CalendarBlank, Clock, Minus, Plus, Ticket, ShieldCheck, ArrowLeft, Tag, Gift, LockKey, ShareNetwork, HourglassMedium, CheckCircle, Confetti, Heart, BookmarkSimple, Star } from "@phosphor-icons/react";
 import { PageLoader, SmartImage } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "../../components/ui/accordion";
 import { Switch } from "../../components/ui/switch";
+import ShareMenu from "../../components/ShareMenu";
 import { toast } from "sonner";
 import api, { money, apiErr } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { useSocial } from "../../context/SocialContext";
 
 function fmtDate(d) {
   if (!d) return "TBA";
@@ -19,12 +22,114 @@ function fmtDate(d) {
 const isPaid = (o) => o && !o.is_free && (o.mode === "public" || o.requires_payment);
 const MODE_LABEL = { invite_only: "Invite only", rsvp: "RSVP", approval: "Approval required" };
 
+function Stars({ value = 0, size = 16, onChange }) {
+  return (
+    <div className="inline-flex items-center gap-0.5">
+      {[1, 2, 3, 4, 5].map((i) => (
+        <button key={i} type="button" disabled={!onChange} onClick={() => onChange?.(i)} data-testid={onChange ? `star-${i}` : undefined}
+          className={onChange ? "cursor-pointer" : "cursor-default"}>
+          <Star size={size} weight={i <= Math.round(value) ? "fill" : "regular"} className={i <= Math.round(value) ? "text-amber-500" : "text-muted-foreground/40"} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Reviews({ eventId }) {
+  const { user } = useAuth();
+  const [data, setData] = useState(null);
+  const [elig, setElig] = useState(null);
+  const [rating, setRating] = useState(0);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api.get(`/events/${eventId}/reviews`).then((r) => setData(r.data));
+    if (user?.role === "customer") {
+      api.get(`/events/${eventId}/review-eligibility`).then((r) => {
+        setElig(r.data);
+        if (r.data.my_review) { setRating(r.data.my_review.rating); setText(r.data.my_review.text || ""); }
+      }).catch(() => setElig(null));
+    }
+  }, [eventId, user]);
+  useEffect(() => { load(); }, [load]);
+
+  const submit = async () => {
+    if (!rating) { toast.error("Please pick a star rating."); return; }
+    setBusy(true);
+    try { await api.post(`/events/${eventId}/reviews`, { rating, text }); toast.success("Review saved."); load(); }
+    catch (e) { toast.error(apiErr(e)); } finally { setBusy(false); }
+  };
+
+  if (!data) return null;
+  const dist = data.distribution || {};
+
+  return (
+    <div data-testid="reviews-section">
+      <h3 className="font-heading text-xl font-semibold mb-3">Ratings & reviews</h3>
+      <div className="flex flex-col sm:flex-row gap-6 items-start">
+        <div className="text-center shrink-0">
+          <div className="font-heading text-5xl font-bold tracking-tight">{data.average || 0}</div>
+          <Stars value={data.average} />
+          <div className="text-xs text-muted-foreground mt-1">{data.count} review{data.count === 1 ? "" : "s"}</div>
+        </div>
+        <div className="flex-1 w-full space-y-1">
+          {[5, 4, 3, 2, 1].map((n) => {
+            const c = dist[String(n)] || 0;
+            const pct = data.count ? (c / data.count) * 100 : 0;
+            return (
+              <div key={n} className="flex items-center gap-2 text-xs">
+                <span className="w-3">{n}</span><Star size={11} weight="fill" className="text-amber-500" />
+                <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden"><div className="h-full bg-amber-400" style={{ width: `${pct}%` }} /></div>
+                <span className="w-6 text-right text-muted-foreground">{c}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {user?.role === "customer" && elig && (
+        <div className="mt-5 rounded-xl border border-border bg-card p-4">
+          {elig.can_review ? (
+            <div data-testid="write-review">
+              <div className="font-semibold text-sm mb-2">{elig.my_review ? "Update your review" : "Write a review"}</div>
+              <Stars value={rating} size={22} onChange={setRating} />
+              <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="Share your experience…" className="mt-3" data-testid="review-text" />
+              <Button onClick={submit} disabled={busy} className="rounded-full mt-3" data-testid="submit-review">{busy ? "Saving…" : elig.my_review ? "Update review" : "Post review"}</Button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground" data-testid="review-locked">{elig.reason}</p>
+          )}
+        </div>
+      )}
+
+      <div className="mt-5 space-y-4">
+        {(data.reviews || []).map((r) => (
+          <div key={r.id} className="border-b border-border pb-4 last:border-0" data-testid={`review-${r.id}`}>
+            <div className="flex items-center justify-between">
+              <div className="font-semibold text-sm">{r.user_name || "Attendee"}</div>
+              <Stars value={r.rating} size={13} />
+            </div>
+            {r.text && <p className="text-sm text-foreground/80 mt-1">{r.text}</p>}
+            {user && (
+              <button onClick={() => api.post(`/reviews/${r.id}/report`).then(() => toast.success("Reported to moderators.")).catch((e) => toast.error(apiErr(e)))}
+                className="text-xs text-muted-foreground hover:text-destructive mt-1" data-testid={`report-review-${r.id}`}>Report</button>
+            )}
+          </div>
+        ))}
+        {(!data.reviews || data.reviews.length === 0) && <p className="text-sm text-muted-foreground">No reviews yet. Be the first to review after attending.</p>}
+      </div>
+    </div>
+  );
+}
+
 export default function EventDetail() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const inviteToken = params.get("invite");
   const navigate = useNavigate();
   const { user } = useAuth();
+  const social = useSocial();
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState(null);
@@ -104,12 +209,15 @@ export default function EventDetail() {
     } catch (e) { toast.error(apiErr(e)); }
   };
 
-  const shareEvent = async () => {
-    const url = `${window.location.origin}/events/${id}`;
-    try {
-      if (navigator.share) await navigator.share({ title: event.title, url });
-      else { await navigator.clipboard.writeText(url); toast.success("Event link copied."); }
-    } catch {}
+  const requireCustomer = () => {
+    if (!user || user.role !== "customer") { toast.info("Log in as a customer to use this."); navigate("/login"); return false; }
+    return true;
+  };
+  const onLike = async () => { if (!requireCustomer()) return; try { await social.toggleLike(id); } catch { toast.error("Couldn't update like."); } };
+  const onWishlist = async () => {
+    if (!requireCustomer()) return;
+    try { const w = await social.toggleWishlist(id, selOcc); toast.success(w ? "Added to wishlist — we'll notify you." : "Removed from wishlist."); }
+    catch { toast.error("Couldn't update wishlist."); }
   };
 
   const pay = async () => {
@@ -129,6 +237,10 @@ export default function EventDetail() {
   const approvalPending = occ?.mode === "approval" && approval?.status === "pending";
   const approvalApproved = occ?.mode === "approval" && approval?.status === "approved";
   const canOpenBooking = occ && !inviteLockedHere && !(occ.mode === "approval" && !approvalApproved);
+  const liked = social?.isLiked(id);
+  const wished = social?.isWishlisted(id);
+  const shareUrl = `${window.location.origin}/events/${id}`;
+  const rating = event.rating || {};
 
   return (
     <div>
@@ -144,9 +256,24 @@ export default function EventDetail() {
               <div className="rounded-xl overflow-hidden w-40 md:w-48 shadow-xl border border-border">
                 <SmartImage src={event.banner} alt={event.title} ratio="poster" rounded="rounded-none" />
               </div>
-              <div className="flex items-center gap-2 mt-4">
+              <div className="flex items-center flex-wrap gap-2 mt-4">
                 <span className="inline-block px-2.5 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold capitalize">{event.genre}</span>
-                <button onClick={shareEvent} data-testid="share-event-btn" className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"><ShareNetwork size={14} /> Share</button>
+                {rating.count > 0 && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold"><Star size={13} weight="fill" className="text-amber-500" /> {rating.average} <span className="text-muted-foreground font-normal">({rating.count})</span></span>
+                )}
+                <div className="flex-1" />
+                <button onClick={onLike} data-testid="like-event-btn"
+                  className={`inline-flex items-center gap-1.5 px-3 h-9 rounded-full border text-xs font-semibold transition-colors ${liked ? "border-primary text-primary bg-primary/5" : "border-border text-muted-foreground hover:text-foreground"}`}>
+                  <Heart size={15} weight={liked ? "fill" : "regular"} /> {liked ? "Liked" : "Like"}
+                </button>
+                <button onClick={onWishlist} data-testid="wishlist-event-btn"
+                  className={`inline-flex items-center gap-1.5 px-3 h-9 rounded-full border text-xs font-semibold transition-colors ${wished ? "border-navy text-navy bg-navy/5" : "border-border text-muted-foreground hover:text-foreground"}`}>
+                  <BookmarkSimple size={15} weight={wished ? "fill" : "regular"} /> {wished ? "Saved" : "Notify me"}
+                </button>
+                <ShareMenu url={shareUrl} title={event.title} text={`Check out ${event.title} on Eventra`} testid="event-share"
+                  trigger={
+                    <button data-testid="share-event-btn" className="inline-flex items-center gap-1.5 px-3 h-9 rounded-full border border-border text-xs font-semibold text-muted-foreground hover:text-foreground"><ShareNetwork size={15} /> Share</button>
+                  } />
               </div>
               <h1 className="font-heading text-3xl md:text-5xl font-bold tracking-tighter mt-3 leading-tight">{event.title}</h1>
               <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
@@ -195,13 +322,13 @@ export default function EventDetail() {
                     {event.refund_policy && <p><span className="font-semibold text-foreground">Refunds:</span> {event.refund_policy}</p>}
                   </div>
                 )}
+                <div className="border-t border-border pt-6"><Reviews eventId={id} /></div>
               </div>
             </div>
 
             {/* sticky booking card */}
             <div className="lg:col-span-4">
               <div className="lg:sticky lg:top-20 rounded-xl border border-border bg-card p-6">
-                {/* occurrence selector */}
                 {(event.occurrences || []).length > 1 && (
                   <div className="mb-4">
                     <div className="overline mb-2">Choose date & city</div>
@@ -311,7 +438,7 @@ export default function EventDetail() {
                   <div className="flex gap-2">
                     <div className="relative flex-1">
                       <Tag size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                      <Input data-testid="coupon-input" value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} placeholder="Coupon (try WELCOME10)" className="pl-9 h-10" />
+                      <Input data-testid="coupon-input" value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} placeholder="Coupon code" className="pl-9 h-10" />
                     </div>
                     <Button variant="outline" onClick={() => setQuoteNonce((n) => n + 1)} data-testid="apply-coupon">Apply</Button>
                   </div>

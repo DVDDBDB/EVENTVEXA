@@ -46,6 +46,14 @@ async def genres():
     return await db.genres.find({"enabled": True}, {"_id": 0}).sort("order", 1).to_list(100)
 
 
+@router.get("/genres/header")
+async def header_genres():
+    gs = await db.genres.find({"enabled": True, "header": True}, {"_id": 0}).sort("order", 1).to_list(20)
+    if not gs:
+        gs = await db.genres.find({"enabled": True}, {"_id": 0}).sort("order", 1).to_list(5)
+    return gs[:5]
+
+
 @router.get("/cities")
 async def cities():
     return await db.cities.find({"enabled": True}, {"_id": 0}).sort("name", 1).to_list(200)
@@ -130,6 +138,15 @@ async def event_detail(event_id: str, user=Depends(get_optional_user)):
     org = await db.users.find_one({"id": e.get("organizer_id")}, {"_id": 0, "password_hash": 0})
     out = public_event(e)
     out["organizer_name"] = (org or {}).get("name") if org else None
+    out["rating"] = {"average": e.get("rating_avg", 0), "count": e.get("rating_count", 0)}
+    out["on_sale"] = any(o.get("on_sale", True) for o in out["occurrences"])
+    out["liked"] = False
+    out["wishlisted"] = False
+    out["has_booking"] = False
+    if user and user.get("role") == "customer":
+        out["liked"] = bool(await db.likes.find_one({"event_id": event_id, "user_id": user["id"]}))
+        out["wishlisted"] = bool(await db.wishlists.find_one({"event_id": event_id, "user_id": user["id"]}))
+        out["has_booking"] = bool(await db.bookings.find_one({"event_id": event_id, "user_id": user["id"], "status": "confirmed"}))
     return out
 
 

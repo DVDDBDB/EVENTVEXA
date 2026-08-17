@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { MagnifyingGlass, Sparkle, Fire, CalendarBlank, ArrowRight, X } from "@phosphor-icons/react";
 import EventCard from "../../components/EventCard";
@@ -39,12 +39,18 @@ function Row({ title, overline, events }) {
 export default function Discovery() {
   const { city } = useOutletContext();
   const { genres } = useConfig();
+  const [sp] = useSearchParams();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [genre, setGenre] = useState("all");
+  const [genre, setGenre] = useState(sp.get("genre") || "all");
   const [dateFilter, setDateFilter] = useState("");
   const [results, setResults] = useState(null);
+
+  useEffect(() => {
+    const g = sp.get("genre");
+    if (g) setGenre(g);
+  }, [sp]);
 
   useEffect(() => {
     setLoading(true);

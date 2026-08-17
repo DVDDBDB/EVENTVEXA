@@ -10,6 +10,7 @@ from typing import List, Optional
 from core import (db, gen_id, now_iso, get_current_user, require_roles, get_config, notify, clean, audit_log)
 from email_service import send_generic_email
 from event_utils import find_occ, find_cat, occ_paid, cats, public_event
+from routes_coupons import validate_coupon, record_redemption
 
 router = APIRouter()
 
@@ -104,7 +105,7 @@ async def _compute(body, user, cfg):
         base_result.update({"subtotal": 0.0, "discount": 0.0, "coupon": None, "convenience_fee": 0.0,
                             "gst": 0.0, "credits_amount": 0.0, "credits_points": 0, "total": 0.0, "earn_points": 0})
         return base_result
-    discount, coupon = await _validate_coupon(body.coupon_code, subtotal)
+    discount, coupon = await validate_coupon(body.coupon_code, body.event_id, subtotal, user["id"], [li["name"] for li in line_items])
     base = subtotal - discount
     conv_fee = round(base * cfg["convenience_fee_percent"] / 100.0 + cfg["convenience_fee_flat"], 2)
     gst = round(conv_fee * cfg["gst_percent"] / 100.0, 2)
@@ -149,22 +150,28 @@ async def create_booking(body: BookBody, user=Depends(require_roles("customer"))
     mode = occ.get("mode", "public")
     invite = None
     approval = None
+    guest = None
     if mode == "invite_only":
         if not body.invite_token:
             raise HTTPException(403, "This is an invite-only show. A valid invite link is required.")
         invite = await db.invites.find_one({"token": body.invite_token, "event_id": event["id"],
                                             "occurrence_id": occ["id"]})
-        if not invite:
-            raise HTTPException(403, "Invalid invite link.")
-        if invite.get("expires_at") and invite["expires_at"] < now_iso():
-            raise HTTPException(403, "This invite link has expired.")
-        if invite.get("max_uses") and invite.get("used_count", 0) >= invite["max_uses"]:
-            raise HTTPException(403, "This invite link has been fully used.")
+        if invite:
+            if invite.get("expires_at") and invite["expires_at"] < now_iso():
+                raise HTTPException(403, "This invite link has expired.")
+            if invite.get("max_uses") and invite.get("used_count", 0) >= invite["max_uses"]:
+                raise HTTPException(403, "This invite link has been fully used.")
+        else:
+            guest = await db.guests.find_one({"token": body.invite_token, "event_id": event["id"]})
+            if not guest:
+                raise HTTPException(403, "Invalid invite link.")
     if mode == "approval":
         approval = await db.approval_requests.find_one({"event_id": event["id"], "occurrence_id": occ["id"],
                                                         "user_id": user["id"], "status": "approved"})
         if not approval:
             raise HTTPException(403, "Your request to attend must be approved before you can book.")
+        if approval.get("expires_at") and approval["expires_at"] < now_iso():
+            raise HTTPException(403, "Your approval has expired. Please request to attend again.")
 
     q = await _compute(body, user, cfg)
     booking_id = gen_id("bkg_")
@@ -212,7 +219,7 @@ async def create_booking(body: BookBody, user=Depends(require_roles("customer"))
                                                       "status": "available", "booking_id": booking_id, "created_at": now_iso()})
             await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": q["earn_points"]}})
         if q["coupon"]:
-            await db.coupons.update_one({"code": q["coupon"]["code"]}, {"$inc": {"used_count": 1}})
+            await record_redemption(q["coupon"], user["id"], booking_id, q["discount"])
         invoice = {"id": gen_id("inv_"), "invoice_number": _inv_no(), "type": "ticket", "booking_id": booking_id,
                    "buyer": {"id": user["id"], "name": user.get("name"), "email": user["email"]},
                    "seller": {"id": event.get("organizer_id"), "name": "Eventra (on behalf of organizer)"},
@@ -224,6 +231,8 @@ async def create_booking(body: BookBody, user=Depends(require_roles("customer"))
 
     if invite:
         await db.invites.update_one({"id": invite["id"]}, {"$inc": {"used_count": 1}})
+    if guest:
+        await db.guests.update_one({"id": guest["id"]}, {"$set": {"response": {"status": "confirmed", "custom_answers": {}, "responded_at": now_iso()}, "invite_status": "responded", "updated_at": now_iso()}})
     if approval:
         await db.approval_requests.update_one({"id": approval["id"]}, {"$set": {"status": "booked", "updated_at": now_iso()}})
 
@@ -467,6 +476,6 @@ class CouponValidate(BaseModel):
 
 
 @router.post("/coupons/validate")
-async def validate_coupon(body: CouponValidate, user=Depends(get_current_user)):
+async def coupon_validate_endpoint(body: CouponValidate, user=Depends(get_current_user)):
     disc, c = await _validate_coupon(body.code, body.amount)
     return {"valid": True, "discount": disc, "code": c["code"], "description": c.get("description")}

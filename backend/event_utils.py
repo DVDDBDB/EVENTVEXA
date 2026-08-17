@@ -6,7 +6,8 @@ Each occurrence owns its own ticket_categories (inventory) and a mode
 each ticket category grants access to a set of checkpoint ids.
 """
 
-PUBLIC_MODES = ("public", "rsvp", "approval")  # visible in discovery
+PUBLIC_MODES = ("public", "approval")  # visible in discovery
+PRIVATE_MODES = ("rsvp", "invite_only")  # hidden guest-list events
 
 
 def occs(e):
@@ -97,6 +98,9 @@ def event_card(e):
         "is_featured": e.get("is_featured", False), "capacity": event_capacity(e),
         "sold": event_sold(e), "age_restriction": e.get("age_restriction"),
         "summary": (e.get("description") or "")[:180],
+        "on_sale": any(o.get("on_sale", True) for o in pub),
+        "coming_soon": bool(pub) and all(not o.get("on_sale", True) for o in pub),
+        "rating": e.get("rating_avg", 0), "rating_count": e.get("rating_count", 0),
     }
 
 

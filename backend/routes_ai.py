@@ -228,3 +228,24 @@ async def escalate(body: Escalate, user=Depends(get_current_user)):
          "created_at": now_iso(), "updated_at": now_iso()}
     await db.support_tickets.insert_one(dict(t))
     return {"message": "Our support team has your request and will reply shortly.", "ticket": clean(t)}
+
+
+# ---------------- AI organizer natural-language command ----------------
+class OrgCommand(BaseModel):
+    command: str
+
+
+@router.post("/ai/organizer/command")
+async def ai_organizer_command(body: OrgCommand, user=Depends(require_roles("organizer"))):
+    genres = [g["name"] for g in await db.genres.find({"enabled": True}, {"_id": 0}).to_list(100)]
+    cities = [c["name"] for c in await db.cities.find({"enabled": True}, {"_id": 0}).to_list(200)]
+    result = await ai_service.organizer_command(body.command, genres, cities, f"cmd_{user['id']}")
+    if result.get("action") == "create_event" and result.get("event"):
+        ev = _norm_event(result["event"], user["id"])
+        from core import gen_code, gen_pin
+        ev.update({"id": gen_id("evt_"), "organizer_id": user["id"], "status": "draft", "is_featured": False,
+                   "checkin_code": gen_code(6), "checkin_pin": gen_pin(4), "created_at": now_iso(), "ai_generated": True})
+        await db.events.insert_one(dict(ev))
+        return {"action": "create_event", "event": clean(ev), "note": result.get("note"),
+                "message": "AI created a draft event. Review and publish when ready."}
+    return {"action": "unknown", "note": result.get("note", "Could not understand the command.")}

@@ -1,0 +1,29 @@
+{
+  "summary": "Phase 3 backend testing completed with a comprehensive new pytest suite /app/backend/tests/backend_test_phase3.py (14 tests, 14 passed). Coverage: header genres (/api/genres/header), social likes toggle + /me/likes, wishlist toggle + /me/wishlist, review eligibility + list + rating-bounds validation, organizer event coupons CRUD (create/list/update/delete + duplicate-code rejected), AI coupon draft generation, coupon applied at /bookings/quote produces correct percentage discount, guests bulk-import with duplicate email skip + send-invitations + rsvp-config save + AI RSVP questions + AI invitation message + rsvp-analytics reflects new responses, public /rsvp/{token} GET+POST flow, mobile signup /auth/mobile/signup + /auth/mobile/verify happy-path AND duplicate-mobile rejection. All Phase 3 backend endpoints return expected shapes and status codes. Frontend Playwright testing could NOT run: the public preview URL was serving the platform's 'Preview Unavailable' bot-detection page to Playwright/Chromium (title=Not Found; body contains 'Sherpa Bot detected') even though the frontend service is RUNNING under supervisor and curl to both the public URL and http://localhost:3000/login return HTTP 200 with the real index.html. This is an environment/edge (Cloudflare Sherpa) restriction outside application scope — main agent to self-test in the browser.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test_phase3.py",
+    "/app/test_reports/pytest/pytest_phase3.xml"
+  ],
+  "action_items": [
+    "Main agent: manually self-test Phase 3 frontend flows in browser (preview URL is bot-blocking Playwright automation but works for real users)."
+  ],
+  "critical_code_review_comments": [
+    "routes_social.create_review overwrites the doc dict when updating (dict body without id/created_at, then reused). Works today but consider using a merged $set only. Non-blocking.",
+    "routes_guests.send_invitations sets invite_status='sent' only if currently 'pending' — re-sending to already-responded guests silently leaves status untouched but still updates sent_at; consider a resend counter for analytics.",
+    "routes_coupons.validate_coupon exposes only min_amount / value in error messages; localize currency string if you plan multi-currency later."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test_phase3.py"],
+  "success_rate": {"backend": "100% (14/14 Phase 3)", "frontend": "0% executed — environment blocked (Sherpa bot-detection on preview edge)"},
+  "seed_data_creation": "Created & cleaned a TEST_ coupon on organizer's first published event; created 2 TEST_ guests on RSVP event (Kids Carnival or Improv) and submitted one RSVP response — these remain in the DB and will show up in the organizer's guest list until manually removed. Created one TEST mobile-signup user with a random +91 mobile number.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Admin jaineel014@gmail.com/Admin@12345; Organizer organizer@eventra.example/Organizer@123; Customer customer@eventra.example/Customer@123 (mobile +919800000001).",
+  "context_for_next_testing_agent": "Phase 3 backend tests live in /app/backend/tests/backend_test_phase3.py separate from Phase 1/2. Run with: pytest /app/backend/tests/backend_test_phase3.py -v. Phase 3 endpoints covered: /genres/header, /events/{id}/like, /me/likes, /events/{id}/wishlist, /me/wishlist, /events/{id}/reviews, /events/{id}/review-eligibility, /organizer/events/{id}/coupons (GET/POST), /organizer/coupons/{id} (PUT/DELETE), /organizer/coupons/ai, /organizer/events/{id}/guests (GET/POST), /organizer/events/{id}/guests/send, /organizer/events/{id}/rsvp-config, /organizer/events/{id}/rsvp-analytics, /organizer/events/{id}/ai/invitation, /organizer/events/{id}/ai/rsvp-questions, /rsvp/{token} (GET+POST), /auth/mobile/signup. Frontend not exercised via Playwright due to Sherpa bot-detection on preview edge — retry later or use a mocked/local run.",
+  "rca_of_the_issue": "No product defects found in Phase 3 backend. Frontend automation was blocked by the platform's edge bot-detection layer that shows 'Preview Unavailable' to Chromium/Playwright requests (curl and the requests library are unaffected because their fingerprint doesn't match). The frontend service itself is healthy (supervisor RUNNING, http://localhost:3000/login returns 200 with correct index.html, cf-cache-status DYNAMIC 200 via edge for curl -I)."
+}
