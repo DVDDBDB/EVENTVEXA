@@ -41,6 +41,14 @@ def gen_otp(n: int = 6) -> str:
     return "".join(random.choices(string.digits, k=n))
 
 
+def gen_pin(n: int = 6) -> str:
+    return "".join(random.choices(string.digits, k=n))
+
+
+def gen_code(n: int = 6) -> str:
+    return "".join(random.choices(string.ascii_uppercase + string.digits, k=n))
+
+
 def clean(doc):
     """Strip Mongo _id from a doc or list of docs."""
     if doc is None:
@@ -203,3 +211,29 @@ async def notify(user_id, channel, ntype, title, body, meta=None):
     if channel in ("sms", "whatsapp"):
         logger.info(f"[SIMULATED {channel.upper()}] to user={user_id}: {title} - {body}")
     return clean(doc)
+
+
+# ---------------- checker (ticket scanner) tokens ----------------
+def create_checker_token(checker_id: str, name: str, organizer_id: str,
+                         event_ids: list, checkpoint_ids: list) -> str:
+    payload = {
+        "sub": checker_id, "type": "checker", "name": name, "organizer_id": organizer_id,
+        "event_ids": event_ids, "checkpoint_ids": checkpoint_ids,
+        "exp": now() + timedelta(hours=18),
+    }
+    return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
+
+
+async def get_current_checker(request: Request) -> dict:
+    token = _extract_token(request)
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated as a checker")
+    try:
+        payload = decode_token(token)
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Checker session expired. Please sign in again.")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid checker session")
+    if payload.get("type") != "checker":
+        raise HTTPException(status_code=403, detail="Not a checker session")
+    return payload

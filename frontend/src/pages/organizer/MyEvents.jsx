@@ -46,7 +46,7 @@ export default function MyEvents() {
               </div>
               <div className="p-4">
                 <h3 className="font-heading font-semibold tracking-tight truncate">{e.title}</h3>
-                <div className="text-sm text-muted-foreground mt-1">{e.city} · {(e.shows?.[0]?.date) || "No date"}</div>
+                <div className="text-sm text-muted-foreground mt-1">{(e.cities || []).join(", ") || "—"} · {e.occurrence_count || 1} show{(e.occurrence_count || 1) > 1 ? "s" : ""}</div>
                 <div className="flex items-center justify-between mt-3">
                   <span className="text-sm">{e.sold}/{e.capacity} sold</span>
                   <div className="flex items-center gap-1">

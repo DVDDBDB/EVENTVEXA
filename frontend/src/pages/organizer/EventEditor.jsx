@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { Sparkle, Plus, Trash, UploadSimple, FloppyDisk, Eye, ArrowLeft } from "@phosphor-icons/react";
+import { Sparkle, Plus, Trash, UploadSimple, FloppyDisk, Eye, ArrowLeft, ShieldCheck, MapPinLine } from "@phosphor-icons/react";
 import { PageLoader, SmartImage } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -9,10 +9,11 @@ import { Textarea } from "../../components/ui/textarea";
 import { Switch } from "../../components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { toast } from "sonner";
-import api, { money, apiErr } from "../../lib/api";
+import api, { apiErr } from "../../lib/api";
 import { useConfig } from "../../lib/useConfig";
 
 const TYPES = ["Early Bird", "Regular", "VIP", "Group"];
+const MODES = [["public", "Public"], ["rsvp", "RSVP"], ["approval", "Approval required"], ["invite_only", "Invite only"]];
 const PRESETS = [
   "https://images.unsplash.com/photo-1533174072545-7a4b6ad7a6c3?w=1200&q=80&auto=format&fit=crop",
   "https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?w=1200&q=80&auto=format&fit=crop",
@@ -20,12 +21,14 @@ const PRESETS = [
   "https://images.unsplash.com/photo-1603646315107-acbf16a28c6e?w=1200&q=80&auto=format&fit=crop",
 ];
 
-const blank = () => ({
-  title: "", description: "", banner: "", venue: "", city: "", genre: "", age_restriction: "All ages",
-  terms: "", is_free: false, highlights: [], tags: [], images: [],
-  ticket_categories: [{ name: "Regular", type: "Regular", price: 499, quantity: 200 }],
-  shows: [{ date: "", time: "19:00" }],
-});
+const uid = (p) => p + Math.random().toString(36).slice(2, 10);
+const newCat = (cpIds) => ({ id: uid("cat_"), name: "", type: "Regular", price: 0, quantity: 100, per_user_limit: 6, per_txn_limit: 6, low_stock_threshold: 15, waitlist_enabled: false, checkpoint_ids: [...cpIds] });
+const newOcc = (cpIds) => ({ id: uid("occ_"), city: "", venue: "", date: "", time: "19:00", mode: "public", requires_payment: true, is_free: false, ticket_categories: [newCat(cpIds)] });
+const blank = () => {
+  const cp = { id: uid("cp_"), name: "Entry" };
+  return { title: "", description: "", banner: "", genre: "", age_restriction: "All ages", terms: "",
+    highlights: [], tags: [], images: [], checkpoints: [cp], occurrences: [newOcc([cp.id])] };
+};
 
 export default function EventEditor() {
   const { id } = useParams();
@@ -43,6 +46,27 @@ export default function EventEditor() {
   }, [id]);
 
   const set = (k, v) => setEv((e) => ({ ...e, [k]: v }));
+
+  // checkpoints
+  const cpIds = (ev?.checkpoints || []).map((c) => c.id);
+  const setCp = (i, name) => setEv((e) => { const cps = [...e.checkpoints]; cps[i] = { ...cps[i], name }; return { ...e, checkpoints: cps }; });
+  const addCp = () => setEv((e) => ({ ...e, checkpoints: [...e.checkpoints, { id: uid("cp_"), name: "" }] }));
+  const removeCp = (i) => setEv((e) => {
+    const cid = e.checkpoints[i].id;
+    return { ...e, checkpoints: e.checkpoints.filter((_, j) => j !== i),
+      occurrences: e.occurrences.map((o) => ({ ...o, ticket_categories: o.ticket_categories.map((c) => ({ ...c, checkpoint_ids: (c.checkpoint_ids || []).filter((x) => x !== cid) })) })) };
+  });
+
+  // occurrences
+  const setOcc = (oi, patch) => setEv((e) => { const occ = [...e.occurrences]; occ[oi] = { ...occ[oi], ...patch }; return { ...e, occurrences: occ }; });
+  const addOcc = () => setEv((e) => ({ ...e, occurrences: [...e.occurrences, newOcc(e.checkpoints.map((c) => c.id))] }));
+  const removeOcc = (oi) => setEv((e) => ({ ...e, occurrences: e.occurrences.filter((_, j) => j !== oi) }));
+
+  // categories
+  const setCat = (oi, ci, patch) => setEv((e) => { const occ = [...e.occurrences]; const cats = [...occ[oi].ticket_categories]; cats[ci] = { ...cats[ci], ...patch }; occ[oi] = { ...occ[oi], ticket_categories: cats }; return { ...e, occurrences: occ }; });
+  const addCat = (oi) => setEv((e) => { const occ = [...e.occurrences]; occ[oi] = { ...occ[oi], ticket_categories: [...occ[oi].ticket_categories, newCat(e.checkpoints.map((c) => c.id))] }; return { ...e, occurrences: occ }; });
+  const removeCat = (oi, ci) => setEv((e) => { const occ = [...e.occurrences]; occ[oi] = { ...occ[oi], ticket_categories: occ[oi].ticket_categories.filter((_, j) => j !== ci) }; return { ...e, occurrences: occ }; });
+  const toggleCp = (oi, ci, cid) => { const cur = ev.occurrences[oi].ticket_categories[ci].checkpoint_ids || []; setCat(oi, ci, { checkpoint_ids: cur.includes(cid) ? cur.filter((x) => x !== cid) : [...cur, cid] }); };
 
   const aiGenerate = async () => {
     if (!prompt.trim()) return;
@@ -77,16 +101,13 @@ export default function EventEditor() {
   };
 
   if (!ev) return <PageLoader />;
-  const cats = ev.ticket_categories || [];
-  const shows = ev.shows || [];
 
   return (
     <div className="max-w-3xl">
       <button onClick={() => navigate("/organizer/events")} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4"><ArrowLeft size={16} /> My Events</button>
       <h1 className="font-heading text-3xl font-semibold tracking-tight mb-1">{id ? "Edit event" : "Create event"}</h1>
-      <p className="text-muted-foreground mb-6">Drafts are always editable. Publishing requires admin approval.</p>
+      <p className="text-muted-foreground mb-6">Add multiple dates/cities as occurrences. Publishing requires admin approval.</p>
 
-      {/* AI create */}
       {!id && (
         <div className="rounded-xl border border-primary/30 bg-primary/5 p-5 mb-6">
           <button onClick={() => setShowAI((s) => !s)} className="flex items-center gap-2 font-heading font-semibold" data-testid="toggle-ai-create">
@@ -95,7 +116,7 @@ export default function EventEditor() {
           {showAI && (
             <div className="mt-4">
               <Textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={2} data-testid="ai-prompt"
-                placeholder='e.g. "Create a Gujarati comedy event in Ahmedabad for 800 people next Saturday"' />
+                placeholder='e.g. "A Gujarati comedy tour in Ahmedabad and Mumbai next weekend for 800 people"' />
               <Button onClick={aiGenerate} disabled={aiBusy} className="rounded-full mt-3" data-testid="ai-generate">
                 {aiBusy ? "Generating…" : <><Sparkle weight="fill" className="mr-1.5" /> Generate draft</>}
               </Button>
@@ -105,7 +126,6 @@ export default function EventEditor() {
       )}
 
       <div className="space-y-5">
-        {/* banner */}
         <div className="rounded-xl border border-border bg-card p-5">
           <Label className="mb-2 block">Banner image</Label>
           {ev.banner && <div className="mb-3 max-w-md"><SmartImage src={ev.banner} alt="banner" ratio="video" /></div>}
@@ -119,47 +139,100 @@ export default function EventEditor() {
           <div><Label className="mb-1.5 block">Title</Label><Input value={ev.title} onChange={(e) => set("title", e.target.value)} data-testid="ev-title" /></div>
           <div><Label className="mb-1.5 block">Description</Label><Textarea value={ev.description} onChange={(e) => set("description", e.target.value)} rows={4} data-testid="ev-desc" /></div>
           <div className="grid sm:grid-cols-2 gap-4">
-            <div><Label className="mb-1.5 block">City</Label>
-              <Select value={ev.city || ""} onValueChange={(v) => set("city", v)}><SelectTrigger data-testid="ev-city"><SelectValue placeholder="Select" /></SelectTrigger>
-                <SelectContent>{cities.map((c) => <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>)}</SelectContent></Select>
-            </div>
             <div><Label className="mb-1.5 block">Genre</Label>
               <Select value={ev.genre || ""} onValueChange={(v) => set("genre", v)}><SelectTrigger data-testid="ev-genre"><SelectValue placeholder="Select" /></SelectTrigger>
                 <SelectContent>{genres.map((g) => <SelectItem key={g.id} value={g.name}>{g.name}</SelectItem>)}</SelectContent></Select>
             </div>
-            <div><Label className="mb-1.5 block">Venue</Label><Input value={ev.venue || ""} onChange={(e) => set("venue", e.target.value)} data-testid="ev-venue" /></div>
             <div><Label className="mb-1.5 block">Age restriction</Label><Input value={ev.age_restriction || ""} onChange={(e) => set("age_restriction", e.target.value)} /></div>
           </div>
-          <label className="flex items-center gap-2 text-sm"><Switch checked={ev.is_free} onCheckedChange={(v) => set("is_free", v)} /> This is a free event</label>
         </div>
 
-        {/* shows */}
+        {/* checkpoints */}
         <div className="rounded-xl border border-border bg-card p-5">
-          <div className="flex items-center justify-between mb-3"><Label>Shows / dates</Label>
-            <Button size="sm" variant="outline" onClick={() => set("shows", [...shows, { date: "", time: "19:00" }])}><Plus size={14} className="mr-1" /> Add show</Button></div>
-          {shows.map((s, i) => (
-            <div key={i} className="flex gap-2 mb-2">
-              <Input type="date" value={s.date || ""} onChange={(e) => { const n = [...shows]; n[i] = { ...s, date: e.target.value }; set("shows", n); }} data-testid={`show-date-${i}`} />
-              <Input type="time" value={s.time || ""} onChange={(e) => { const n = [...shows]; n[i] = { ...s, time: e.target.value }; set("shows", n); }} className="w-32" />
-              {shows.length > 1 && <button onClick={() => set("shows", shows.filter((_, j) => j !== i))} className="text-destructive px-2"><Trash size={16} /></button>}
+          <div className="flex items-center justify-between mb-3">
+            <Label className="flex items-center gap-2"><ShieldCheck size={18} className="text-primary" /> Checkpoints (access gates)</Label>
+            <Button size="sm" variant="outline" onClick={addCp} data-testid="add-checkpoint"><Plus size={14} className="mr-1" /> Add</Button>
+          </div>
+          <p className="text-xs text-muted-foreground mb-3">e.g. Entry, Dinner, VIP Lounge. Assign each ticket category to the checkpoints it can access.</p>
+          {ev.checkpoints.map((c, i) => (
+            <div key={c.id} className="flex gap-2 mb-2">
+              <Input value={c.name} onChange={(e) => setCp(i, e.target.value)} placeholder="Checkpoint name" data-testid={`checkpoint-${i}`} />
+              {ev.checkpoints.length > 1 && <button onClick={() => removeCp(i)} className="text-destructive px-2"><Trash size={16} /></button>}
             </div>
           ))}
         </div>
 
-        {/* ticket categories */}
+        {/* occurrences */}
         <div className="rounded-xl border border-border bg-card p-5">
-          <div className="flex items-center justify-between mb-3"><Label>Ticket categories</Label>
-            <Button size="sm" variant="outline" onClick={() => set("ticket_categories", [...cats, { name: "", type: "Regular", price: 0, quantity: 100 }])} data-testid="add-category"><Plus size={14} className="mr-1" /> Add</Button></div>
-          {cats.map((c, i) => (
-            <div key={i} className="grid grid-cols-12 gap-2 mb-2 items-center">
-              <Input className="col-span-4" placeholder="Name" value={c.name} onChange={(e) => { const n = [...cats]; n[i] = { ...c, name: e.target.value }; set("ticket_categories", n); }} data-testid={`cat-name-${i}`} />
-              <div className="col-span-3">
-                <Select value={c.type} onValueChange={(v) => { const n = [...cats]; n[i] = { ...c, type: v }; set("ticket_categories", n); }}>
-                  <SelectTrigger className="h-10"><SelectValue /></SelectTrigger><SelectContent>{TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent></Select>
+          <div className="flex items-center justify-between mb-3">
+            <Label className="flex items-center gap-2"><MapPinLine size={18} className="text-primary" /> Occurrences (date · venue · city)</Label>
+            <Button size="sm" variant="outline" onClick={addOcc} data-testid="add-occurrence"><Plus size={14} className="mr-1" /> Add occurrence</Button>
+          </div>
+
+          {ev.occurrences.map((o, oi) => (
+            <div key={o.id} className="rounded-lg border border-border p-4 mb-4" data-testid={`occurrence-block-${oi}`}>
+              <div className="flex items-center justify-between mb-3">
+                <span className="font-semibold text-sm">Occurrence {oi + 1}</span>
+                {ev.occurrences.length > 1 && <button onClick={() => removeOcc(oi)} className="text-destructive text-sm inline-flex items-center gap-1"><Trash size={14} /> Remove</button>}
               </div>
-              <Input className="col-span-2" type="number" placeholder="₹" value={c.price} onChange={(e) => { const n = [...cats]; n[i] = { ...c, price: +e.target.value }; set("ticket_categories", n); }} data-testid={`cat-price-${i}`} />
-              <Input className="col-span-2" type="number" placeholder="Qty" value={c.quantity} onChange={(e) => { const n = [...cats]; n[i] = { ...c, quantity: +e.target.value }; set("ticket_categories", n); }} data-testid={`cat-qty-${i}`} />
-              {cats.length > 1 && <button onClick={() => set("ticket_categories", cats.filter((_, j) => j !== i))} className="col-span-1 text-destructive"><Trash size={16} /></button>}
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div><Label className="mb-1 block text-xs">City</Label>
+                  <Select value={o.city || ""} onValueChange={(v) => setOcc(oi, { city: v })}><SelectTrigger data-testid={`occ-city-${oi}`}><SelectValue placeholder="Select" /></SelectTrigger>
+                    <SelectContent>{cities.map((c) => <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>)}</SelectContent></Select>
+                </div>
+                <div><Label className="mb-1 block text-xs">Venue</Label><Input value={o.venue || ""} onChange={(e) => setOcc(oi, { venue: e.target.value })} data-testid={`occ-venue-${oi}`} /></div>
+                <div><Label className="mb-1 block text-xs">Date</Label><Input type="date" value={o.date || ""} onChange={(e) => setOcc(oi, { date: e.target.value })} data-testid={`occ-date-${oi}`} /></div>
+                <div><Label className="mb-1 block text-xs">Time</Label><Input type="time" value={o.time || ""} onChange={(e) => setOcc(oi, { time: e.target.value })} /></div>
+                <div><Label className="mb-1 block text-xs">Mode</Label>
+                  <Select value={o.mode} onValueChange={(v) => setOcc(oi, { mode: v })}><SelectTrigger data-testid={`occ-mode-${oi}`}><SelectValue /></SelectTrigger>
+                    <SelectContent>{MODES.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select>
+                </div>
+                <div className="flex items-end gap-4 pb-1">
+                  <label className="flex items-center gap-2 text-sm"><Switch checked={o.is_free} onCheckedChange={(v) => setOcc(oi, { is_free: v })} /> Free</label>
+                  {o.mode !== "public" && !o.is_free && (
+                    <label className="flex items-center gap-2 text-sm"><Switch checked={o.requires_payment} onCheckedChange={(v) => setOcc(oi, { requires_payment: v })} /> Paid</label>
+                  )}
+                </div>
+              </div>
+
+              {/* categories */}
+              <div className="mt-4">
+                <div className="flex items-center justify-between mb-2">
+                  <Label className="text-xs">Ticket categories</Label>
+                  <Button size="sm" variant="ghost" onClick={() => addCat(oi)} data-testid={`add-category-${oi}`}><Plus size={13} className="mr-1" /> Add</Button>
+                </div>
+                {o.ticket_categories.map((c, ci) => (
+                  <div key={c.id} className="rounded-lg bg-muted/40 p-3 mb-2 space-y-2" data-testid={`cat-block-${oi}-${ci}`}>
+                    <div className="grid grid-cols-12 gap-2 items-center">
+                      <Input className="col-span-4" placeholder="Name" value={c.name} onChange={(e) => setCat(oi, ci, { name: e.target.value })} data-testid={`cat-name-${oi}-${ci}`} />
+                      <div className="col-span-3">
+                        <Select value={c.type} onValueChange={(v) => setCat(oi, ci, { type: v })}><SelectTrigger className="h-10"><SelectValue /></SelectTrigger><SelectContent>{TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent></Select>
+                      </div>
+                      <Input className="col-span-2" type="number" placeholder="₹" value={c.price} onChange={(e) => setCat(oi, ci, { price: +e.target.value })} data-testid={`cat-price-${oi}-${ci}`} />
+                      <Input className="col-span-2" type="number" placeholder="Qty" value={c.quantity} onChange={(e) => setCat(oi, ci, { quantity: +e.target.value })} data-testid={`cat-qty-${oi}-${ci}`} />
+                      {o.ticket_categories.length > 1 && <button onClick={() => removeCat(oi, ci)} className="col-span-1 text-destructive"><Trash size={15} /></button>}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div><Label className="text-[10px] block">Max/user</Label><Input type="number" value={c.per_user_limit} onChange={(e) => setCat(oi, ci, { per_user_limit: +e.target.value })} className="h-8" /></div>
+                      <div><Label className="text-[10px] block">Max/txn</Label><Input type="number" value={c.per_txn_limit} onChange={(e) => setCat(oi, ci, { per_txn_limit: +e.target.value })} className="h-8" /></div>
+                      <div><Label className="text-[10px] block">Low-stock at</Label><Input type="number" value={c.low_stock_threshold} onChange={(e) => setCat(oi, ci, { low_stock_threshold: +e.target.value })} className="h-8" /></div>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs"><Switch checked={c.waitlist_enabled} onCheckedChange={(v) => setCat(oi, ci, { waitlist_enabled: v })} /> Enable waitlist when sold out</label>
+                    {ev.checkpoints.length > 1 && (
+                      <div>
+                        <Label className="text-[10px] block mb-1">Checkpoint access</Label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {ev.checkpoints.map((cp) => {
+                            const on = (c.checkpoint_ids || []).includes(cp.id);
+                            return <button key={cp.id} type="button" onClick={() => toggleCp(oi, ci, cp.id)} data-testid={`cp-toggle-${oi}-${ci}-${cp.id}`}
+                              className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${on ? "bg-emerald-100 text-emerald-800 border-emerald-300" : "bg-background text-muted-foreground border-border"}`}>{cp.name || "…"}</button>;
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           ))}
         </div>

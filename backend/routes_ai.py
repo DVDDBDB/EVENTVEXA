@@ -4,6 +4,7 @@ from typing import Optional, Any
 
 from core import db, gen_id, now_iso, get_current_user, require_roles, get_config, clean
 import ai_service
+from event_utils import event_card, event_capacity, event_sold, event_dates, public_occs
 from routes_organizer import _norm_event, compute_analytics
 
 router = APIRouter()
@@ -16,22 +17,17 @@ class FindBody(BaseModel):
 
 @router.post("/ai/customer/find")
 async def ai_find(body: FindBody, user=Depends(get_current_user)):
-    q = {"status": "published"}
+    events = await db.events.find({"status": "published"}, {"_id": 0}).to_list(300)
+    events = [e for e in events if public_occs(e)]
     if body.city and body.city.lower() != "all":
-        q["city"] = body.city
-    events = await db.events.find(q, {"_id": 0}).to_list(300)
-    for e in events:
-        prices = [c.get("price", 0) for c in e.get("ticket_categories", [])]
-        e["min_price"] = min(prices) if prices else 0
+        events = [e for e in events if body.city in [o.get("city") for o in public_occs(e)]]
     if not events:
         return {"reply": "There are no published events in this city yet. Try another city.", "events": []}
     result = await ai_service.find_events(body.query, body.city or "your city", events, f"find_{user['id']}")
     id_set = result.get("event_ids", [])
     ev_map = {e["id"]: e for e in events}
     ordered = [ev_map[i] for i in id_set if i in ev_map]
-    cards = [{"id": e["id"], "title": e["title"], "banner": e.get("banner"), "city": e.get("city"),
-              "venue": e.get("venue"), "genre": e.get("genre"), "min_price": e.get("min_price"),
-              "date": (e.get("shows") or [{}])[0].get("date"), "tags": e.get("tags", [])} for e in ordered]
+    cards = [event_card(e) for e in ordered]
     return {"reply": result.get("reply", "Here are some events for you."), "events": cards,
             "filters": result.get("filters", {})}
 
@@ -48,8 +44,9 @@ async def ai_event_draft(body: EventDraftBody, user=Depends(require_roles("organ
     if draft.get("suggested_date"):
         draft["shows"] = [{"date": draft["suggested_date"], "time": "19:00"}]
     ev = _norm_event(draft, user["id"])
-    ev.update({"id": gen_id("evt_"), "organizer_id": user["id"], "status": "draft",
-               "is_featured": False, "created_at": now_iso(), "ai_generated": True})
+    from core import gen_code, gen_pin
+    ev.update({"id": gen_id("evt_"), "organizer_id": user["id"], "status": "draft", "is_featured": False,
+               "checkin_code": gen_code(6), "checkin_pin": gen_pin(4), "created_at": now_iso(), "ai_generated": True})
     await db.events.insert_one(dict(ev))
     return {"event": clean(ev), "missing_fields": draft.get("missing_fields", []),
             "message": "AI generated a draft event. Review, edit and publish when ready."}
@@ -70,7 +67,7 @@ class PackageAnswer(BaseModel):
 class PackageHelp(BaseModel):
     session_id: str
     question_id: str
-    kind: str  # explain | recommend
+    kind: str
 
 
 class PackageRefine(BaseModel):
@@ -89,10 +86,10 @@ async def _event_context(user, event_id):
     e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]}, {"_id": 0})
     if not e:
         return {}
-    return {"title": e["title"], "city": e.get("city"), "genre": e.get("genre"),
-            "capacity": sum(c.get("quantity", 0) for c in e.get("ticket_categories", [])),
-            "sold": sum(c.get("sold", 0) for c in e.get("ticket_categories", [])),
-            "date": (e.get("shows") or [{}])[0].get("date")}
+    dates = event_dates(e)
+    return {"title": e["title"], "city": ", ".join({o.get("city") for o in e.get("occurrences", []) if o.get("city")}),
+            "genre": e.get("genre"), "capacity": event_capacity(e), "sold": event_sold(e),
+            "date": dates[0] if dates else None}
 
 
 @router.post("/ai/package/start")
@@ -140,8 +137,7 @@ async def package_answer(body: PackageAnswer, user=Depends(require_roles("organi
     services = await db.services.find({"active": True}, {"_id": 0}).to_list(200)
     result = await ai_service.build_packages(s["context"], answers, services, f"pkg_{user['id']}")
     await db.ai_sessions.update_one({"id": body.session_id}, {"$set": {"packages": result["packages"]}})
-    return {"done": True, "packages": result["packages"],
-            "progress": {"current": total, "total": total, "remaining": 0}}
+    return {"done": True, "packages": result["packages"], "progress": {"current": total, "total": total, "remaining": 0}}
 
 
 @router.post("/ai/package/help")
@@ -199,3 +195,36 @@ async def copilot(body: CopilotBody, user=Depends(require_roles("organizer"))):
     services = await db.services.find({"active": True}, {"_id": 0}).to_list(200)
     reply = await ai_service.copilot(body.message, analytics, services, f"copilot_{user['id']}")
     return {"reply": reply, "analytics": analytics}
+
+
+# ---------------- AI Support chatbot ----------------
+class SupportChat(BaseModel):
+    message: str
+    session_id: Optional[str] = None
+
+
+@router.post("/ai/support/chat")
+async def support_chat(body: SupportChat, user=Depends(get_current_user)):
+    aud = "organizer" if user["role"] == "organizer" else "customer"
+    faqs = await db.faqs.find({"published": True}, {"_id": 0}).to_list(300)
+    faqs = [f for f in faqs if f.get("audience") in (aud, "all")]
+    sid = body.session_id or gen_id("sup_")
+    result = await ai_service.support_chat(body.message, faqs, user.get("name"), sid)
+    return {"reply": result.get("reply"), "escalate": result.get("escalate", False), "session_id": sid}
+
+
+class Escalate(BaseModel):
+    subject: str
+    message: str
+    session_id: Optional[str] = None
+
+
+@router.post("/ai/support/escalate")
+async def escalate(body: Escalate, user=Depends(get_current_user)):
+    t = {"id": gen_id("tkt_"), "user_id": user["id"], "user_name": user.get("name"), "user_email": user["email"],
+         "subject": body.subject or "Support request from AI assistant", "category": "AI Assistant", "status": "open",
+         "context": {"source": "ai_chatbot", "session_id": body.session_id},
+         "messages": [{"from": "user", "text": body.message, "at": now_iso()}],
+         "created_at": now_iso(), "updated_at": now_iso()}
+    await db.support_tickets.insert_one(dict(t))
+    return {"message": "Our support team has your request and will reply shortly.", "ticket": clean(t)}

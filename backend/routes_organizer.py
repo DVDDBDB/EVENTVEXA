@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional, List
 
-from core import (db, gen_id, now_iso, require_roles, get_config, audit_log, notify, clean)
+from core import (db, gen_id, gen_pin, gen_code, now_iso, require_roles, get_config, audit_log, notify, clean)
+from event_utils import event_capacity, event_sold, event_cities, occs
+from routes_checkin import perform_scan
 
 router = APIRouter()
 
@@ -65,7 +67,6 @@ async def submit_kyc(user=Depends(require_roles("organizer"))):
     missing = [f for f in required if not prof.get(f)]
     if missing:
         raise HTTPException(400, f"Please complete: {', '.join(missing)}")
-    # Simulated compliant verification of GST/PAN/business
     await db.organizer_profiles.update_one({"user_id": user["id"]}, {"$set": {
         "gst_verified": True, "pan_verified": True, "business_verified": True,
         "verification_note": "Verified via compliant API (simulated)",
@@ -114,54 +115,101 @@ async def set_payout(body: PayoutBody, user=Depends(require_roles("organizer")))
                 "status": "verification_pending", "updated_at": now_iso()})
     doc["account_number"] = "stored_securely"
     await db.payout_accounts.update_one({"user_id": user["id"]}, {"$set": doc}, upsert=True)
-    # simulate verification
     await db.payout_accounts.update_one({"user_id": user["id"]}, {"$set": {"status": "verified"}})
     await audit_log(user["id"], "payout.updated", "payout", user["id"])
     return {"message": "Payout account saved and verified.", "status": "verified"}
 
 
-# ---------------- Events ----------------
+# ---------------- Events (Event -> Occurrence -> Venue) ----------------
 def _norm_event(data, organizer_id, existing=None):
-    cats = []
-    for c in data.get("ticket_categories", []) or []:
-        cats.append({"id": c.get("id") or gen_id("cat_"), "name": c.get("name", "General"),
-                     "type": c.get("type", "Regular"), "price": float(c.get("price", 0) or 0),
-                     "quantity": int(c.get("quantity", 0) or 0), "sold": int(c.get("sold", 0) or 0),
-                     "per_user_limit": int(c.get("per_user_limit", 10) or 10)})
-    shows = []
-    for s in data.get("shows", []) or []:
-        shows.append({"id": s.get("id") or gen_id("show_"), "date": s.get("date"),
-                      "time": s.get("time"), "capacity": s.get("capacity")})
+    raw_cps = data.get("checkpoints")
+    checkpoints = []
+    if raw_cps:
+        for i, c in enumerate(raw_cps):
+            checkpoints.append({"id": c.get("id") or gen_id("cp_"),
+                                "name": (c.get("name") or f"Checkpoint {i + 1}").strip(), "order": c.get("order", i)})
+    if not checkpoints:
+        if existing and existing.get("checkpoints"):
+            checkpoints = existing["checkpoints"]
+        else:
+            checkpoints = [{"id": gen_id("cp_"), "name": "Entry", "order": 0}]
+    cp_ids = [c["id"] for c in checkpoints]
+
+    sold_map = {}
+    if existing:
+        for o in existing.get("occurrences", []):
+            for c in o.get("ticket_categories", []):
+                sold_map[(o["id"], c["id"])] = c.get("sold", 0)
+
+    raw_occs = data.get("occurrences")
+    if not raw_occs:
+        raw_cats = data.get("ticket_categories", []) or []
+        shows = data.get("shows") or [{}]
+        raw_occs = [{"date": s.get("date"), "time": s.get("time", "19:00"), "venue": data.get("venue"),
+                     "city": data.get("city"), "address": data.get("address"),
+                     "is_free": bool(data.get("is_free")), "mode": "public", "ticket_categories": raw_cats}
+                    for s in shows]
+
+    occurrences = []
+    for o in raw_occs:
+        oid = o.get("id") or gen_id("occ_")
+        ocats = []
+        for c in o.get("ticket_categories", []) or []:
+            cid = c.get("id") or gen_id("cat_")
+            chk = [x for x in (c.get("checkpoint_ids") or []) if x in cp_ids] or cp_ids
+            ocats.append({
+                "id": cid, "name": c.get("name", "General"), "type": c.get("type", "Regular"),
+                "price": float(c.get("price", 0) or 0), "quantity": int(c.get("quantity", 0) or 0),
+                "sold": int(sold_map.get((oid, cid), c.get("sold", 0) or 0)),
+                "per_user_limit": int(c.get("per_user_limit", 6) or 6),
+                "per_txn_limit": int(c.get("per_txn_limit") or c.get("per_user_limit", 6) or 6),
+                "low_stock_threshold": int(c.get("low_stock_threshold", 10) or 0),
+                "waitlist_enabled": bool(c.get("waitlist_enabled", False)),
+                "checkpoint_ids": chk})
+        occurrences.append({
+            "id": oid, "label": (o.get("label") or "").strip(), "date": o.get("date"),
+            "time": o.get("time", "19:00"), "venue": o.get("venue"), "address": o.get("address"),
+            "city": o.get("city"), "status": o.get("status", "scheduled"),
+            "mode": o.get("mode", "public"), "requires_payment": bool(o.get("requires_payment", True)),
+            "is_free": bool(o.get("is_free", False)), "ticket_categories": ocats})
+
     ev = {
         "title": data.get("title", "Untitled Event"), "description": data.get("description", ""),
         "highlights": data.get("highlights", []), "banner": data.get("banner"),
         "images": data.get("images", []), "video": data.get("video"),
-        "venue": data.get("venue"), "address": data.get("address"), "city": data.get("city"),
-        "lat": data.get("lat"), "lng": data.get("lng"), "genre": data.get("genre"),
-        "category": data.get("category"), "age_restriction": data.get("age_restriction"),
-        "terms": data.get("terms"), "faqs": data.get("faqs", []),
-        "refund_policy": data.get("refund_policy"), "cancellation_policy": data.get("cancellation_policy"),
-        "is_free": bool(data.get("is_free", False)), "tags": data.get("tags", []),
-        "ticket_categories": cats, "shows": shows, "seo": data.get("seo"), "promo_copy": data.get("promo_copy"),
-        "updated_at": now_iso(),
+        "genre": data.get("genre"), "category": data.get("category"),
+        "age_restriction": data.get("age_restriction"), "terms": data.get("terms"),
+        "faqs": data.get("faqs", []), "refund_policy": data.get("refund_policy"),
+        "cancellation_policy": data.get("cancellation_policy"), "tags": data.get("tags", []),
+        "seo": data.get("seo"), "promo_copy": data.get("promo_copy"),
+        "checkpoints": checkpoints, "occurrences": occurrences, "updated_at": now_iso(),
     }
+    if existing and existing.get("checkin_code"):
+        ev["checkin_code"] = existing["checkin_code"]
+        ev["checkin_pin"] = existing.get("checkin_pin") or gen_pin(4)
     return ev
+
+
+def _event_row(e):
+    e = dict(e)
+    e["sold"] = event_sold(e)
+    e["capacity"] = event_capacity(e)
+    e["cities"] = event_cities(e)
+    e["occurrence_count"] = len(occs(e))
+    return e
 
 
 @router.get("/organizer/events")
 async def my_events(user=Depends(require_roles("organizer"))):
     evs = await db.events.find({"organizer_id": user["id"]}, {"_id": 0}).sort("updated_at", -1).to_list(200)
-    for e in evs:
-        e["sold"] = sum(c.get("sold", 0) for c in e.get("ticket_categories", []))
-        e["capacity"] = sum(c.get("quantity", 0) for c in e.get("ticket_categories", []))
-    return {"events": evs}
+    return {"events": [_event_row(e) for e in evs]}
 
 
 @router.post("/organizer/events")
 async def create_event(data: dict, user=Depends(require_roles("organizer"))):
     ev = _norm_event(data, user["id"])
-    ev.update({"id": gen_id("evt_"), "organizer_id": user["id"], "status": "draft",
-               "is_featured": False, "created_at": now_iso()})
+    ev.update({"id": gen_id("evt_"), "organizer_id": user["id"], "status": "draft", "is_featured": False,
+               "checkin_code": gen_code(6), "checkin_pin": gen_pin(4), "created_at": now_iso()})
     await db.events.insert_one(dict(ev))
     await audit_log(user["id"], "event.created", "event", ev["id"])
     return clean(ev)
@@ -195,8 +243,13 @@ async def publish_event(event_id: str, user=Depends(require_roles("organizer")))
     e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]}, {"_id": 0})
     if not e:
         raise HTTPException(404, "Event not found")
-    if not e.get("ticket_categories") or not e.get("shows"):
-        raise HTTPException(400, "Add at least one ticket category and one show/date before publishing.")
+    if not e.get("occurrences"):
+        raise HTTPException(400, "Add at least one show/occurrence before publishing.")
+    for o in e["occurrences"]:
+        if not o.get("is_free") and not o.get("ticket_categories"):
+            raise HTTPException(400, f"Add at least one ticket category for the {o.get('city') or 'show'} occurrence.")
+        if not o.get("date") or not o.get("city"):
+            raise HTTPException(400, "Every occurrence needs a date and a city.")
     if not e.get("banner"):
         raise HTTPException(400, "Add a banner image before publishing.")
     await db.events.update_one({"id": event_id}, {"$set": {"status": "published", "published_at": now_iso()}})
@@ -219,10 +272,12 @@ async def duplicate_event(event_id: str, user=Depends(require_roles("organizer")
     if not e:
         raise HTTPException(404, "Event not found")
     new = _norm_event(e, user["id"])
-    for c in new["ticket_categories"]:
-        c["sold"] = 0
+    for o in new["occurrences"]:
+        for c in o["ticket_categories"]:
+            c["sold"] = 0
     new.update({"id": gen_id("evt_"), "organizer_id": user["id"], "status": "draft",
-                "title": e["title"] + " (Copy)", "is_featured": False, "created_at": now_iso()})
+                "title": e["title"] + " (Copy)", "is_featured": False,
+                "checkin_code": gen_code(6), "checkin_pin": gen_pin(4), "created_at": now_iso()})
     await db.events.insert_one(dict(new))
     return clean(new)
 
@@ -234,6 +289,159 @@ async def cancel_event(event_id: str, user=Depends(require_roles("organizer"))):
         raise HTTPException(404, "Event not found")
     await db.events.update_one({"id": event_id}, {"$set": {"status": "cancelled"}})
     return {"message": "Event cancelled.", "status": "cancelled"}
+
+
+# ---------------- Check-in setup (PIN + code + checkpoints) ----------------
+@router.get("/organizer/events/{event_id}/checkin-info")
+async def checkin_info(event_id: str, user=Depends(require_roles("organizer"))):
+    e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]}, {"_id": 0})
+    if not e:
+        raise HTTPException(404, "Event not found")
+    return {"checkin_code": e.get("checkin_code"), "checkin_pin": e.get("checkin_pin"),
+            "checkpoints": e.get("checkpoints", [])}
+
+
+@router.post("/organizer/events/{event_id}/regenerate-pin")
+async def regenerate_pin(event_id: str, user=Depends(require_roles("organizer"))):
+    e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]})
+    if not e:
+        raise HTTPException(404, "Event not found")
+    pin = gen_pin(4)
+    await db.events.update_one({"id": event_id}, {"$set": {"checkin_pin": pin}})
+    return {"checkin_pin": pin}
+
+
+class OrgScanBody(BaseModel):
+    code: str
+    event_id: str
+    checkpoint_id: str
+
+
+@router.post("/organizer/checkin")
+async def organizer_checkin(body: OrgScanBody, user=Depends(require_roles("organizer"))):
+    e = await db.events.find_one({"id": body.event_id, "organizer_id": user["id"]}, {"_id": 0})
+    if not e:
+        raise HTTPException(403, "This event is not yours.")
+    return await perform_scan(e, body.code, body.checkpoint_id, user.get("name", "organizer"))
+
+
+# ---------------- Ticket Checkers ----------------
+class CheckerBody(BaseModel):
+    name: str
+    email: str
+    pin: str
+    event_ids: List[str] = []
+    checkpoint_ids: List[str] = []
+
+
+@router.get("/organizer/checkers")
+async def list_checkers(user=Depends(require_roles("organizer"))):
+    return {"checkers": await db.checkers.find({"organizer_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)}
+
+
+@router.post("/organizer/checkers")
+async def create_checker(body: CheckerBody, user=Depends(require_roles("organizer"))):
+    if len(body.pin.strip()) < 4:
+        raise HTTPException(400, "PIN must be at least 4 digits.")
+    owned = await db.events.find({"id": {"$in": body.event_ids}, "organizer_id": user["id"]}, {"_id": 0, "id": 1}).to_list(200)
+    valid_ids = [e["id"] for e in owned]
+    if not valid_ids:
+        raise HTTPException(400, "Assign the checker to at least one of your events.")
+    c = {"id": gen_id("chk_"), "organizer_id": user["id"], "name": body.name.strip(),
+         "email": body.email.lower().strip(), "pin": body.pin.strip(), "event_ids": valid_ids,
+         "checkpoint_ids": body.checkpoint_ids, "active": True, "created_by": "organizer",
+         "created_at": now_iso(), "updated_at": now_iso()}
+    await db.checkers.insert_one(dict(c))
+    await audit_log(user["id"], "checker.created", "checker", c["id"])
+    return clean(c)
+
+
+@router.put("/organizer/checkers/{cid}")
+async def update_checker(cid: str, body: dict, user=Depends(require_roles("organizer"))):
+    chk = await db.checkers.find_one({"id": cid, "organizer_id": user["id"]})
+    if not chk:
+        raise HTTPException(404, "Checker not found")
+    body.pop("id", None)
+    body.pop("organizer_id", None)
+    if "email" in body:
+        body["email"] = body["email"].lower().strip()
+    body["updated_at"] = now_iso()
+    await db.checkers.update_one({"id": cid}, {"$set": body})
+    return await db.checkers.find_one({"id": cid}, {"_id": 0})
+
+
+@router.delete("/organizer/checkers/{cid}")
+async def delete_checker(cid: str, user=Depends(require_roles("organizer"))):
+    await db.checkers.delete_one({"id": cid, "organizer_id": user["id"]})
+    return {"message": "Checker removed."}
+
+
+# ---------------- Invites (private links) ----------------
+class InviteBody(BaseModel):
+    occurrence_id: str
+    max_uses: Optional[int] = None
+    expires_at: Optional[str] = None
+    note: Optional[str] = None
+
+
+@router.get("/organizer/events/{event_id}/invites")
+async def list_invites(event_id: str, user=Depends(require_roles("organizer"))):
+    e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]}, {"_id": 0})
+    if not e:
+        raise HTTPException(404, "Event not found")
+    return {"invites": await db.invites.find({"event_id": event_id}, {"_id": 0}).sort("created_at", -1).to_list(200)}
+
+
+@router.post("/organizer/events/{event_id}/invites")
+async def create_invite(event_id: str, body: InviteBody, user=Depends(require_roles("organizer"))):
+    e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]}, {"_id": 0})
+    if not e:
+        raise HTTPException(404, "Event not found")
+    inv = {"id": gen_id("inv_"), "token": gen_id() + gen_id()[:8], "event_id": event_id,
+           "event_title": e["title"], "occurrence_id": body.occurrence_id, "organizer_id": user["id"],
+           "max_uses": body.max_uses, "used_count": 0, "expires_at": body.expires_at,
+           "note": body.note, "created_at": now_iso()}
+    await db.invites.insert_one(dict(inv))
+    return clean(inv)
+
+
+@router.delete("/organizer/invites/{invite_id}")
+async def delete_invite(invite_id: str, user=Depends(require_roles("organizer"))):
+    await db.invites.delete_one({"id": invite_id, "organizer_id": user["id"]})
+    return {"message": "Invite link revoked."}
+
+
+# ---------------- Approval requests + waitlist ----------------
+@router.get("/organizer/events/{event_id}/approvals")
+async def list_approvals(event_id: str, user=Depends(require_roles("organizer"))):
+    e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]}, {"_id": 0})
+    if not e:
+        raise HTTPException(404, "Event not found")
+    reqs = await db.approval_requests.find({"event_id": event_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    wl = await db.waitlists.find({"event_id": event_id}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    return {"approvals": reqs, "waitlist": wl}
+
+
+@router.post("/organizer/approvals/{rid}/approve")
+async def approve_request(rid: str, user=Depends(require_roles("organizer"))):
+    r = await db.approval_requests.find_one({"id": rid, "organizer_id": user["id"]})
+    if not r:
+        raise HTTPException(404, "Request not found")
+    await db.approval_requests.update_one({"id": rid}, {"$set": {"status": "approved", "updated_at": now_iso()}})
+    await notify(r["user_id"], "email", "approval", "You're approved!",
+                 f"Your request to attend {r['event_title']} was approved. Open the event to get your ticket.")
+    return {"message": "Request approved.", "status": "approved"}
+
+
+@router.post("/organizer/approvals/{rid}/reject")
+async def reject_request(rid: str, user=Depends(require_roles("organizer"))):
+    r = await db.approval_requests.find_one({"id": rid, "organizer_id": user["id"]})
+    if not r:
+        raise HTTPException(404, "Request not found")
+    await db.approval_requests.update_one({"id": rid}, {"$set": {"status": "rejected", "updated_at": now_iso()}})
+    await notify(r["user_id"], "email", "approval", "Request update",
+                 f"Your request to attend {r['event_title']} was not approved this time.")
+    return {"message": "Request rejected.", "status": "rejected"}
 
 
 # ---------------- Services purchase ----------------
@@ -279,8 +487,7 @@ async def buy_services(body: ServiceOrderBody, user=Depends(require_roles("organ
                "tax": round(gst_total, 2), "total": total, "status": "paid",
                "txn_ref": gen_id("txn_").upper()[:14], "created_at": now_iso()}
     await db.invoices.insert_one(dict(invoice))
-    await notify(user["id"], "email", "service", "Services activated",
-                 f"Your service order of ₹{total} is confirmed.")
+    await notify(user["id"], "email", "service", "Services activated", f"Your service order of ₹{total} is confirmed.")
     order["invoice"] = clean(invoice)
     return clean(order)
 
@@ -297,8 +504,8 @@ async def compute_analytics(user, event_id=None):
     revenue = sum(b["subtotal"] - b.get("discount", 0) for b in confirmed)
     tickets_sold = sum(b.get("ticket_count", 0) for b in confirmed)
     refunds = sum(1 for b in bookings if b["status"] == "refunded")
-    capacity = sum(sum(c.get("quantity", 0) for c in e.get("ticket_categories", [])) for e in events)
-    sold = sum(sum(c.get("sold", 0) for c in e.get("ticket_categories", [])) for e in events)
+    capacity = sum(event_capacity(e) for e in events)
+    sold = sum(event_sold(e) for e in events)
     checkins = await db.tickets.count_documents({"event_id": {"$in": ev_ids}, "checked_in": True})
     cat_perf = {}
     for b in confirmed:
@@ -312,8 +519,7 @@ async def compute_analytics(user, event_id=None):
         "refunds": refunds, "checkins": checkins,
         "category_performance": [{"name": k, **v} for k, v in cat_perf.items()],
         "event_summaries": [{"id": e["id"], "title": e["title"], "status": e["status"],
-                             "sold": sum(c.get("sold", 0) for c in e.get("ticket_categories", [])),
-                             "capacity": sum(c.get("quantity", 0) for c in e.get("ticket_categories", []))} for e in events],
+                             "sold": event_sold(e), "capacity": event_capacity(e)} for e in events],
     }
 
 
@@ -321,7 +527,8 @@ async def compute_analytics(user, event_id=None):
 async def organizer_dashboard(user=Depends(require_roles("organizer"))):
     prof = await _get_profile(user)
     analytics = await compute_analytics(user)
-    return {"profile_status": prof.get("status"), "analytics": analytics}
+    pending_approvals = await db.approval_requests.count_documents({"organizer_id": user["id"], "status": "pending"})
+    return {"profile_status": prof.get("status"), "analytics": analytics, "pending_approvals": pending_approvals}
 
 
 @router.get("/organizer/analytics")
@@ -350,32 +557,6 @@ async def settlements(user=Depends(require_roles("organizer"))):
     return {"settlements": rows, "total_settlement": round(sum(r["settlement"] for r in rows), 2)}
 
 
-# ---------------- Check-in ----------------
-class CheckinBody(BaseModel):
-    code: str
-
-
-@router.post("/organizer/checkin")
-async def checkin(body: CheckinBody, user=Depends(require_roles("organizer"))):
-    code = body.code.strip().upper()
-    if "|" in code:
-        parts = code.split("|")
-        code = parts[-1]
-    ticket = await db.tickets.find_one({"code": code}, {"_id": 0})
-    if not ticket:
-        raise HTTPException(404, "Ticket not found. Invalid QR code.")
-    event = await db.events.find_one({"id": ticket["event_id"]}, {"_id": 0})
-    if not event or event["organizer_id"] != user["id"]:
-        raise HTTPException(403, "This ticket is not for your event.")
-    if ticket["status"] != "valid":
-        raise HTTPException(400, f"Ticket is {ticket['status']}. Entry denied.")
-    if ticket["checked_in"]:
-        raise HTTPException(400, f"Already checked in at {ticket.get('checkin_time', '')}. Duplicate entry blocked.")
-    await db.tickets.update_one({"id": ticket["id"]}, {"$set": {"checked_in": True, "checkin_time": now_iso()}})
-    return {"message": "Check-in successful!", "ticket": {"category": ticket["category"], "event": ticket["event_title"],
-                                                          "code": ticket["code"], "holder": ticket.get("user_id")}}
-
-
 @router.get("/organizer/events/{event_id}/live")
 async def live_dashboard(event_id: str, user=Depends(require_roles("organizer"))):
     e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]}, {"_id": 0})
@@ -383,5 +564,10 @@ async def live_dashboard(event_id: str, user=Depends(require_roles("organizer"))
         raise HTTPException(404, "Event not found")
     total = await db.tickets.count_documents({"event_id": event_id, "status": "valid"})
     checked = await db.tickets.count_documents({"event_id": event_id, "checked_in": True})
-    return {"event": e["title"], "capacity": sum(c.get("quantity", 0) for c in e.get("ticket_categories", [])),
-            "tickets_sold": total, "checked_in": checked, "remaining": total - checked}
+    by_cp = []
+    for cp in e.get("checkpoints", []):
+        cnt = await db.tickets.count_documents({"event_id": event_id, "scans.checkpoint_id": cp["id"]})
+        by_cp.append({"name": cp["name"], "scanned": cnt})
+    return {"event": e["title"], "capacity": event_capacity(e), "tickets_sold": total,
+            "checked_in": checked, "remaining": total - checked, "checkpoints": by_cp,
+            "checkin_code": e.get("checkin_code"), "checkin_pin": e.get("checkin_pin")}

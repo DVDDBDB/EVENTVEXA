@@ -336,3 +336,53 @@ async def change_contact_verify(body: ChangeContactVerify, user=Depends(get_curr
     await db.users.update_one({"id": user["id"]}, {"$set": updates})
     await audit_log(user["id"], f"auth.{body.field}_changed", "user", user["id"])
     return {"message": f"Your {body.field} has been updated.", "value": new_val}
+
+
+# ---------------- Mobile OTP (passwordless) login — SIMULATED SMS ----------------
+class MobileReqBody(BaseModel):
+    mobile: str
+
+
+class MobileVerifyBody(BaseModel):
+    mobile: str
+    otp: str
+
+
+def _norm_mobile(m: str) -> str:
+    return (m or "").strip().replace(" ", "")
+
+
+@router.post("/auth/mobile/request")
+async def mobile_login_request(body: MobileReqBody):
+    mobile = _norm_mobile(body.mobile)
+    if len(mobile) < 8:
+        raise HTTPException(400, "Enter a valid mobile number (with country code, e.g. +91…).")
+    user = await db.users.find_one({"mobile": mobile})
+    if not user:
+        raise HTTPException(404, "No account is linked to this mobile number. Please sign up or use email login.")
+    if user.get("status") == "blocked":
+        raise HTTPException(403, "Your account has been blocked. Contact support.")
+    cfg = await get_config()
+    last = await db.otps.find_one({"identifier": mobile, "purpose": "mobile_login"}, sort=[("created_at", -1)])
+    if last and now().timestamp() - last.get("last_sent_ts", 0) < cfg["otp"]["resend_cooldown_seconds"]:
+        raise HTTPException(429, "Please wait a few seconds before requesting another code.")
+    code = await _issue_otp(mobile, "mobile_login", "sms", user.get("name"))
+    return {"message": "A one-time code was sent via SMS (simulated).", "dev_otp": code,
+            "cooldown": cfg["otp"]["resend_cooldown_seconds"]}
+
+
+@router.post("/auth/mobile/verify")
+async def mobile_login_verify(body: MobileVerifyBody):
+    mobile = _norm_mobile(body.mobile)
+    user = await db.users.find_one({"mobile": mobile})
+    if not user:
+        raise HTTPException(404, "Account not found for this mobile number.")
+    await _verify_otp(mobile, "mobile_login", body.otp)
+    updates = {"mobile_verified": True, "updated_at": now_iso()}
+    if user.get("status") == "pending_verification":
+        updates["status"] = "active"
+    await db.users.update_one({"id": user["id"]}, {"$set": updates})
+    fresh = await db.users.find_one({"id": user["id"]})
+    await audit_log(user["id"], "auth.mobile_login", "user", user["id"])
+    token = create_token(user["id"], user["role"], user["email"])
+    return {"token": token, "user": _public_user(fresh)}

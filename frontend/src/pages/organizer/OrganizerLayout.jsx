@@ -1,6 +1,7 @@
 import React from "react";
 import DashboardLayout from "../../components/DashboardLayout";
-import { Gauge, CalendarBlank, PlusCircle, Sparkle, Robot, ChartBar, Storefront, Bank, QrCode, IdentificationCard, Lifebuoy } from "@phosphor-icons/react";
+import AIChatbot from "../../components/AIChatbot";
+import { Gauge, CalendarBlank, PlusCircle, Sparkle, Robot, ChartBar, Storefront, Bank, QrCode, IdentificationCard, Lifebuoy, ShieldCheck } from "@phosphor-icons/react";
 
 const ORG_NAV = [
   { to: "/organizer", label: "Dashboard", icon: Gauge, end: true },
@@ -12,10 +13,16 @@ const ORG_NAV = [
   { to: "/organizer/services", label: "Services", icon: Storefront },
   { to: "/organizer/settlements", label: "Settlements", icon: Bank },
   { to: "/organizer/checkin", label: "Event Check-in", icon: QrCode },
+  { to: "/organizer/access", label: "Checkers & Access", icon: ShieldCheck },
   { to: "/organizer/onboarding", label: "KYC & Onboarding", icon: IdentificationCard },
   { to: "/organizer/support", label: "Help & Support", icon: Lifebuoy },
 ];
 
 export default function OrganizerLayout() {
-  return <DashboardLayout nav={ORG_NAV} kicker="Organizer" />;
+  return (
+    <>
+      <DashboardLayout nav={ORG_NAV} kicker="Organizer" />
+      <AIChatbot />
+    </>
+  );
 }

@@ -1,10 +1,10 @@
-import React, { useEffect, useState, useCallback } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
-import { MapPin, CalendarBlank, Clock, Minus, Plus, Ticket, ShieldCheck, ArrowLeft, Tag, Gift, CaretDown } from "@phosphor-icons/react";
-import { PageLoader, SmartImage, StatusBadge } from "../../components/shared";
+import React, { useEffect, useState, useMemo } from "react";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { MapPin, CalendarBlank, Clock, Minus, Plus, Ticket, ShieldCheck, ArrowLeft, Tag, Gift, LockKey, ShareNetwork, HourglassMedium, CheckCircle, Confetti } from "@phosphor-icons/react";
+import { PageLoader, SmartImage } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "../../components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "../../components/ui/accordion";
 import { Switch } from "../../components/ui/switch";
 import { toast } from "sonner";
@@ -13,16 +13,24 @@ import { useAuth } from "../../context/AuthContext";
 
 function fmtDate(d) {
   if (!d) return "TBA";
-  try { return new Date(d).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); }
+  try { return new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }); }
   catch { return d; }
 }
+const isPaid = (o) => o && !o.is_free && (o.mode === "public" || o.requires_payment);
+const MODE_LABEL = { invite_only: "Invite only", rsvp: "RSVP", approval: "Approval required" };
 
 export default function EventDetail() {
   const { id } = useParams();
+  const [params] = useSearchParams();
+  const inviteToken = params.get("invite");
   const navigate = useNavigate();
   const { user } = useAuth();
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState(null);
+  const [selOcc, setSelOcc] = useState(null);
+  const [invite, setInvite] = useState(null);
+  const [approval, setApproval] = useState(null);
   const [open, setOpen] = useState(false);
   const [qty, setQty] = useState({});
   const [coupon, setCoupon] = useState("");
@@ -32,23 +40,46 @@ export default function EventDetail() {
 
   useEffect(() => {
     setLoading(true);
-    api.get(`/events/${id}`).then((r) => setEvent(r.data)).catch(() => setEvent(null)).finally(() => setLoading(false));
+    api.get(`/events/${id}`).then((r) => {
+      setEvent(r.data);
+      const occs = r.data.occurrences || [];
+      setSelOcc(occs[0]?.id || null);
+    }).catch((e) => { setEvent(null); setLoadErr(apiErr(e)); }).finally(() => setLoading(false));
   }, [id]);
 
-  const items = Object.entries(qty).filter(([, q]) => q > 0).map(([category_id, q]) => ({ category_id, qty: q }));
+  useEffect(() => {
+    if (!inviteToken) return;
+    api.get(`/invite/${inviteToken}`).then((r) => {
+      setInvite({ ...r.data, token: inviteToken });
+      if (r.data.occurrence?.id) setSelOcc(r.data.occurrence.id);
+    }).catch(() => toast.error("This invite link is invalid or expired."));
+  }, [inviteToken]);
 
-  const fetchQuote = useCallback(async () => {
+  const occ = useMemo(() => (event?.occurrences || []).find((o) => o.id === selOcc) || null, [event, selOcc]);
+  const items = useMemo(() => Object.entries(qty).filter(([, q]) => q > 0).map(([category_id, q]) => ({ category_id, qty: q })), [qty]);
+  const itemsKey = JSON.stringify(items);
+  const paid = isPaid(occ);
+  const [quoteNonce, setQuoteNonce] = useState(0);
+
+  const loadApproval = () => {
+    if (!occ || occ.mode !== "approval" || !user || user.role !== "customer") { setApproval(null); return; }
+    api.get(`/approval-request?event_id=${id}&occurrence_id=${occ.id}`).then((r) => setApproval(r.data.request)).catch(() => setApproval(null));
+  };
+  useEffect(() => { loadApproval(); }, [id, selOcc, user]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { setQty({}); setQuote(null); }, [selOcc]);
+
+  useEffect(() => {
+    if (!open || !paid) return;
     if (!items.length) { setQuote(null); return; }
-    try {
-      const { data } = await api.post("/bookings/quote", { event_id: id, items, coupon_code: coupon || null, use_credits: useCredits });
-      setQuote(data);
-    } catch (e) {
-      if (coupon) toast.error(apiErr(e));
-      setQuote(null);
-    }
-  }, [JSON.stringify(items), coupon, useCredits, id]);
+    let active = true;
+    api.post("/bookings/quote", { event_id: id, occurrence_id: selOcc, items, coupon_code: coupon || null, use_credits: useCredits })
+      .then((r) => { if (active) setQuote(r.data); })
+      .catch((e) => { if (active) { if (coupon) toast.error(apiErr(e)); setQuote(null); } });
+    return () => { active = false; };
+  }, [open, itemsKey, coupon, useCredits, paid, selOcc, id, quoteNonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (open) fetchQuote(); }, [open, fetchQuote]);
+  const step = (catId, delta, max) => setQty((s) => ({ ...s, [catId]: Math.min(max, Math.max(0, (s[catId] || 0) + delta)) }));
 
   const openBooking = () => {
     if (!user) { toast.info("Please log in to book."); navigate("/login"); return; }
@@ -56,27 +87,51 @@ export default function EventDetail() {
     setOpen(true);
   };
 
-  const step = (catId, delta) => setQty((s) => ({ ...s, [catId]: Math.max(0, (s[catId] || 0) + delta) }));
+  const requestApproval = async () => {
+    if (!user) { navigate("/login"); return; }
+    try {
+      const { data } = await api.post("/approval-request", { event_id: id, occurrence_id: occ.id, qty: 1 });
+      toast.success(data.message);
+      loadApproval();
+    } catch (e) { toast.error(apiErr(e)); }
+  };
+
+  const joinWaitlist = async (catId) => {
+    if (!user) { navigate("/login"); return; }
+    try {
+      const { data } = await api.post("/waitlist", { event_id: id, occurrence_id: occ.id, category_id: catId, qty: 1 });
+      toast.success(data.message);
+    } catch (e) { toast.error(apiErr(e)); }
+  };
+
+  const shareEvent = async () => {
+    const url = `${window.location.origin}/events/${id}`;
+    try {
+      if (navigator.share) await navigator.share({ title: event.title, url });
+      else { await navigator.clipboard.writeText(url); toast.success("Event link copied."); }
+    } catch {}
+  };
 
   const pay = async () => {
     setPaying(true);
     try {
-      const { data } = await api.post("/bookings", { event_id: id, items, coupon_code: coupon || null, use_credits: useCredits });
-      toast.success("Booking confirmed! 🎟️");
+      const { data } = await api.post("/bookings", { event_id: id, occurrence_id: selOcc, items, coupon_code: coupon || null, use_credits: useCredits, invite_token: invite?.token || null });
+      toast.success(paid ? "Booking confirmed! 🎟️" : "Attendance confirmed! 🎟️");
       setOpen(false);
       navigate(`/bookings/${data.id}`);
     } catch (e) { toast.error(apiErr(e)); } finally { setPaying(false); }
   };
 
   if (loading) return <PageLoader label="Loading event" />;
-  if (!event) return <div className="mx-auto max-w-3xl px-4 py-20 text-center text-muted-foreground">Event not found.</div>;
+  if (!event) return <div className="mx-auto max-w-3xl px-4 py-20 text-center text-muted-foreground" data-testid="event-load-error">Event not found.{loadErr ? ` (${loadErr})` : ""}</div>;
 
-  const show = (event.shows || [])[0] || {};
-  const soldOut = event.capacity && event.sold >= event.capacity;
+  const inviteLockedHere = occ?.mode === "invite_only" && !(invite?.valid && invite?.occurrence?.id === occ.id);
+  const approvalPending = occ?.mode === "approval" && approval?.status === "pending";
+  const approvalApproved = occ?.mode === "approval" && approval?.status === "approved";
+  const canOpenBooking = occ && !inviteLockedHere && !(occ.mode === "approval" && !approvalApproved);
 
   return (
     <div>
-      {/* hero */}
       <div className="relative">
         <div className="h-[38vh] md:h-[46vh] max-h-[80vh] relative overflow-hidden">
           <img src={event.banner} alt={event.title} className="w-full h-full object-cover" />
@@ -89,12 +144,14 @@ export default function EventDetail() {
               <div className="rounded-xl overflow-hidden w-40 md:w-48 shadow-xl border border-border">
                 <SmartImage src={event.banner} alt={event.title} ratio="poster" rounded="rounded-none" />
               </div>
-              <span className="inline-block mt-4 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold capitalize">{event.genre}</span>
+              <div className="flex items-center gap-2 mt-4">
+                <span className="inline-block px-2.5 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold capitalize">{event.genre}</span>
+                <button onClick={shareEvent} data-testid="share-event-btn" className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"><ShareNetwork size={14} /> Share</button>
+              </div>
               <h1 className="font-heading text-3xl md:text-5xl font-bold tracking-tighter mt-3 leading-tight">{event.title}</h1>
-              <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5"><CalendarBlank size={16} className="text-primary" /> {fmtDate(show.date)}</span>
-                <span className="inline-flex items-center gap-1.5"><Clock size={16} className="text-primary" /> {show.time || "TBA"}</span>
-                <span className="inline-flex items-center gap-1.5"><MapPin size={16} className="text-primary" /> {event.venue}, {event.city}</span>
+              <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5"><CalendarBlank size={16} className="text-primary" /> {(event.dates || []).map(fmtDate).join(" · ") || "TBA"}</span>
+                <span className="inline-flex items-center gap-1.5"><MapPin size={16} className="text-primary" /> {(event.cities || []).join(", ")}</span>
               </div>
               {event.organizer_name && <p className="mt-2 text-sm text-muted-foreground">By <span className="font-semibold text-foreground">{event.organizer_name}</span></p>}
 
@@ -103,12 +160,19 @@ export default function EventDetail() {
                   <h3 className="font-heading text-xl font-semibold mb-2">About</h3>
                   <p className="text-foreground/80 leading-relaxed">{event.description}</p>
                 </div>
+                {event.checkpoints?.length > 1 && (
+                  <div>
+                    <h3 className="font-heading text-xl font-semibold mb-2 flex items-center gap-2"><ShieldCheck size={20} className="text-primary" /> Access checkpoints</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {event.checkpoints.map((c) => <span key={c.id} className="px-3 py-1.5 rounded-full bg-muted text-sm">{c.name}</span>)}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-2">Different ticket categories grant access to different checkpoints.</p>
+                  </div>
+                )}
                 {event.highlights?.length > 0 && (
                   <div>
                     <h3 className="font-heading text-xl font-semibold mb-3">Highlights</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {event.highlights.map((h, i) => <span key={i} className="px-3 py-1.5 rounded-full bg-muted text-sm">{h}</span>)}
-                    </div>
+                    <div className="flex flex-wrap gap-2">{event.highlights.map((h, i) => <span key={i} className="px-3 py-1.5 rounded-full bg-muted text-sm">{h}</span>)}</div>
                   </div>
                 )}
                 {event.faqs?.length > 0 && (
@@ -124,7 +188,7 @@ export default function EventDetail() {
                     </Accordion>
                   </div>
                 )}
-                {(event.terms || event.refund_policy) && (
+                {(event.terms || event.refund_policy || event.age_restriction) && (
                   <div className="text-sm text-muted-foreground space-y-2 border-t border-border pt-6">
                     {event.age_restriction && <p><span className="font-semibold text-foreground">Age:</span> {event.age_restriction}</p>}
                     {event.terms && <p><span className="font-semibold text-foreground">Terms:</span> {event.terms}</p>}
@@ -137,23 +201,80 @@ export default function EventDetail() {
             {/* sticky booking card */}
             <div className="lg:col-span-4">
               <div className="lg:sticky lg:top-20 rounded-xl border border-border bg-card p-6">
-                <div className="text-sm text-muted-foreground">Starting from</div>
-                <div className="font-heading text-3xl font-bold tracking-tight">{event.is_free ? "Free" : money(event.min_price)}</div>
-                <div className="mt-4 space-y-2">
-                  {event.ticket_categories?.map((c) => {
-                    const left = c.quantity - c.sold;
-                    return (
-                      <div key={c.id} className="flex items-center justify-between text-sm py-1.5 border-b border-border/60 last:border-0">
-                        <div><div className="font-medium">{c.name}</div><div className="text-xs text-muted-foreground">{left > 0 ? `${left} left` : "Sold out"}</div></div>
-                        <div className="font-semibold">{event.is_free ? "Free" : money(c.price)}</div>
+                {/* occurrence selector */}
+                {(event.occurrences || []).length > 1 && (
+                  <div className="mb-4">
+                    <div className="overline mb-2">Choose date & city</div>
+                    <div className="space-y-2 max-h-56 overflow-y-auto">
+                      {event.occurrences.map((o) => (
+                        <button key={o.id} onClick={() => setSelOcc(o.id)} data-testid={`occurrence-${o.id}`}
+                          className={`w-full text-left p-3 rounded-lg border transition-colors ${selOcc === o.id ? "border-primary bg-primary/5" : "border-border hover:border-foreground/30"}`}>
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-sm">{fmtDate(o.date)}</span>
+                            {MODE_LABEL[o.mode] && <span className="text-[10px] font-bold uppercase text-navy bg-navy/10 px-2 py-0.5 rounded-full">{MODE_LABEL[o.mode]}</span>}
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-0.5">{o.venue}, {o.city}{o.label ? ` · ${o.label}` : ""}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {occ && (
+                  <>
+                    <div className="text-sm text-muted-foreground">{occ.is_free ? "Free entry" : "Starting from"}</div>
+                    <div className="font-heading text-3xl font-bold tracking-tight">
+                      {occ.is_free ? "Free" : money(Math.min(...(occ.ticket_categories || []).map((c) => c.price)))}
+                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground flex items-center gap-1.5"><Clock size={13} /> {occ.time || "TBA"} · {occ.venue}, {occ.city}</div>
+
+                    <div className="mt-4 space-y-2">
+                      {(occ.ticket_categories || []).map((c) => {
+                        const left = c.quantity - c.sold;
+                        const low = left > 0 && c.low_stock_threshold && left <= c.low_stock_threshold;
+                        return (
+                          <div key={c.id} className="flex items-center justify-between text-sm py-1.5 border-b border-border/60 last:border-0">
+                            <div>
+                              <div className="font-medium">{c.name}</div>
+                              <div className={`text-xs ${left <= 0 ? "text-destructive" : low ? "text-amber-600 font-semibold" : "text-muted-foreground"}`}>
+                                {left > 0 ? (low ? `Only ${left} left!` : `${left} available`) : (c.waitlist_enabled ? "Sold out · waitlist open" : "Sold out")}
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <div className="font-semibold">{occ.is_free || !paid ? "Free" : money(c.price)}</div>
+                              {left <= 0 && c.waitlist_enabled && (
+                                <button onClick={() => joinWaitlist(c.id)} data-testid={`join-waitlist-${c.id}`} className="text-xs text-primary font-semibold">Join waitlist</button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {inviteLockedHere ? (
+                      <div className="mt-5 rounded-lg bg-muted p-4 text-sm flex items-start gap-2">
+                        <LockKey size={18} className="text-navy mt-0.5" />
+                        <div>This is an invite-only show. Please use the private invite link shared with you.</div>
                       </div>
-                    );
-                  })}
-                </div>
-                <Button onClick={openBooking} disabled={soldOut} data-testid="book-now-btn" className="w-full h-12 mt-5 rounded-full text-base">
-                  {soldOut ? "Sold Out" : <><Ticket weight="fill" className="mr-2" /> Book Tickets</>}
-                </Button>
-                <p className="mt-3 text-xs text-muted-foreground inline-flex items-center gap-1.5"><ShieldCheck size={14} className="text-emerald-600" /> Secure checkout · Instant QR ticket</p>
+                    ) : approvalPending ? (
+                      <div className="mt-5 rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm flex items-start gap-2" data-testid="approval-pending">
+                        <HourglassMedium size={18} className="text-amber-600 mt-0.5" />
+                        <div>Your request to attend is pending organizer approval. We'll notify you once it's approved.</div>
+                      </div>
+                    ) : occ.mode === "approval" && !approvalApproved ? (
+                      <Button onClick={requestApproval} data-testid="request-approval-btn" className="w-full h-12 mt-5 rounded-full text-base">
+                        <CheckCircle weight="fill" className="mr-2" /> Request to attend
+                      </Button>
+                    ) : (
+                      <Button onClick={openBooking} disabled={!canOpenBooking} data-testid="book-now-btn" className="w-full h-12 mt-5 rounded-full text-base">
+                        {approvalApproved ? <><CheckCircle weight="fill" className="mr-2" /> Approved — Get ticket</>
+                          : occ.mode === "rsvp" || !paid ? <><Confetti weight="fill" className="mr-2" /> RSVP / Confirm</>
+                            : <><Ticket weight="fill" className="mr-2" /> Book Tickets</>}
+                      </Button>
+                    )}
+                    <p className="mt-3 text-xs text-muted-foreground inline-flex items-center gap-1.5"><ShieldCheck size={14} className="text-emerald-600" /> Secure checkout · Instant QR ticket</p>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -163,60 +284,67 @@ export default function EventDetail() {
       {/* booking dialog */}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="booking-dialog">
-          <DialogHeader><DialogTitle className="font-heading text-2xl">Book · {event.title}</DialogTitle></DialogHeader>
-          <div className="space-y-3">
-            {event.ticket_categories?.map((c) => {
-              const left = c.quantity - c.sold;
-              return (
-                <div key={c.id} className="flex items-center justify-between p-3 rounded-lg border border-border">
-                  <div>
-                    <div className="font-medium">{c.name} <span className="text-xs text-muted-foreground">({c.type})</span></div>
-                    <div className="text-sm text-muted-foreground">{event.is_free ? "Free" : money(c.price)} · {left > 0 ? `${left} left` : "Sold out"}</div>
+          <DialogHeader><DialogTitle className="font-heading text-2xl">{paid ? "Book" : "Confirm"} · {event.title}</DialogTitle></DialogHeader>
+          {occ && (
+            <div className="space-y-3">
+              <div className="text-sm text-muted-foreground -mt-1">{fmtDate(occ.date)} · {occ.venue}, {occ.city}</div>
+              {(occ.ticket_categories || []).map((c) => {
+                const left = c.quantity - c.sold;
+                const cap = Math.min(left, c.per_txn_limit || 10);
+                return (
+                  <div key={c.id} className="flex items-center justify-between p-3 rounded-lg border border-border">
+                    <div>
+                      <div className="font-medium">{c.name} <span className="text-xs text-muted-foreground">({c.type})</span></div>
+                      <div className="text-sm text-muted-foreground">{occ.is_free || !paid ? "Free" : money(c.price)} · {left > 0 ? `${left} left` : "Sold out"} · max {c.per_txn_limit || 10}/txn</div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => step(c.id, -1, cap)} disabled={!qty[c.id]} data-testid={`dec-${c.id}`} className="w-8 h-8 grid place-items-center rounded-full border border-border disabled:opacity-40 btn-press"><Minus size={14} /></button>
+                      <span className="w-6 text-center font-semibold" data-testid={`qty-${c.id}`}>{qty[c.id] || 0}</span>
+                      <button onClick={() => step(c.id, 1, cap)} disabled={cap <= (qty[c.id] || 0)} data-testid={`inc-${c.id}`} className="w-8 h-8 grid place-items-center rounded-full bg-foreground text-background disabled:opacity-40 btn-press"><Plus size={14} /></button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button onClick={() => step(c.id, -1)} disabled={!qty[c.id]} data-testid={`dec-${c.id}`} className="w-8 h-8 grid place-items-center rounded-full border border-border disabled:opacity-40 btn-press"><Minus size={14} /></button>
-                    <span className="w-6 text-center font-semibold" data-testid={`qty-${c.id}`}>{qty[c.id] || 0}</span>
-                    <button onClick={() => step(c.id, 1)} disabled={left <= (qty[c.id] || 0)} data-testid={`inc-${c.id}`} className="w-8 h-8 grid place-items-center rounded-full bg-foreground text-background disabled:opacity-40 btn-press"><Plus size={14} /></button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
 
-            {!event.is_free && (
-              <>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Tag size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                    <Input data-testid="coupon-input" value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} placeholder="Coupon code (try WELCOME10)" className="pl-9 h-10" />
+              {paid && (
+                <>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Tag size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                      <Input data-testid="coupon-input" value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} placeholder="Coupon (try WELCOME10)" className="pl-9 h-10" />
+                    </div>
+                    <Button variant="outline" onClick={() => setQuoteNonce((n) => n + 1)} data-testid="apply-coupon">Apply</Button>
                   </div>
-                  <Button variant="outline" onClick={fetchQuote} data-testid="apply-coupon">Apply</Button>
-                </div>
-                <label className="flex items-center justify-between p-3 rounded-lg border border-border cursor-pointer">
-                  <span className="inline-flex items-center gap-2 text-sm"><Gift size={18} className="text-primary" /> Use my Event Credits</span>
-                  <Switch checked={useCredits} onCheckedChange={setUseCredits} data-testid="use-credits" />
-                </label>
-              </>
-            )}
+                  <label className="flex items-center justify-between p-3 rounded-lg border border-border cursor-pointer">
+                    <span className="inline-flex items-center gap-2 text-sm"><Gift size={18} className="text-primary" /> Use my Event Credits</span>
+                    <Switch checked={useCredits} onCheckedChange={setUseCredits} data-testid="use-credits" />
+                  </label>
+                </>
+              )}
 
-            {quote && (
-              <div className="rounded-lg bg-muted p-4 text-sm space-y-1.5" data-testid="price-breakup">
-                <Row l="Subtotal" v={money(quote.subtotal)} />
-                {quote.discount > 0 && <Row l="Coupon discount" v={`− ${money(quote.discount)}`} accent />}
-                {quote.convenience_fee > 0 && <Row l="Convenience fee" v={money(quote.convenience_fee)} />}
-                {quote.gst > 0 && <Row l="GST" v={money(quote.gst)} />}
-                {quote.credits_amount > 0 && <Row l={`Event credits (${quote.credits_points} pts)`} v={`− ${money(quote.credits_amount)}`} accent />}
-                <div className="h-px bg-border my-2" />
-                <div className="flex justify-between font-heading text-lg font-semibold"><span>Total</span><span data-testid="total-amount">{money(quote.total)}</span></div>
-                {quote.earn_points > 0 && <div className="text-xs text-emerald-700 pt-1">You'll earn {quote.earn_points} credits on this booking.</div>}
-              </div>
-            )}
-          </div>
+              {paid && quote && (
+                <div className="rounded-lg bg-muted p-4 text-sm space-y-1.5" data-testid="price-breakup">
+                  <Row l="Subtotal" v={money(quote.subtotal)} />
+                  {quote.discount > 0 && <Row l="Coupon discount" v={`− ${money(quote.discount)}`} accent />}
+                  {quote.convenience_fee > 0 && <Row l="Convenience fee" v={money(quote.convenience_fee)} />}
+                  {quote.gst > 0 && <Row l="GST" v={money(quote.gst)} />}
+                  {quote.credits_amount > 0 && <Row l={`Event credits (${quote.credits_points} pts)`} v={`− ${money(quote.credits_amount)}`} accent />}
+                  <div className="h-px bg-border my-2" />
+                  <div className="flex justify-between font-heading text-lg font-semibold"><span>Total</span><span data-testid="total-amount">{money(quote.total)}</span></div>
+                  {quote.earn_points > 0 && <div className="text-xs text-emerald-700 pt-1">You'll earn {quote.earn_points} credits on this booking.</div>}
+                </div>
+              )}
+              {!paid && items.length > 0 && (
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-800">Complimentary entry — no payment required. Confirm to get your QR ticket.</div>
+              )}
+            </div>
+          )}
           <DialogFooter>
             <Button onClick={pay} disabled={!items.length || paying} data-testid="pay-btn" className="w-full h-12 rounded-full text-base">
-              {paying ? "Processing payment…" : quote ? `Pay ${money(quote.total)}` : "Select tickets"}
+              {paying ? "Processing…" : !items.length ? "Select tickets" : paid ? `Pay ${quote ? money(quote.total) : ""}` : "Confirm attendance"}
             </Button>
           </DialogFooter>
-          <p className="text-xs text-center text-muted-foreground -mt-2">Simulated payment for demo. Razorpay-ready.</p>
+          {paid && <p className="text-xs text-center text-muted-foreground -mt-2">Simulated payment for demo. Razorpay-ready.</p>}
         </DialogContent>
       </Dialog>
     </div>

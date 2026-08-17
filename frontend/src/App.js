@@ -3,12 +3,15 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { Toaster } from "./components/ui/sonner";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { PageLoader } from "./components/shared";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 // public
 import Landing from "./pages/Landing";
 import AuthPage from "./pages/AuthPage";
 import AuthCallback from "./pages/AuthCallback";
 import LegalPage from "./pages/LegalPage";
+import PublicTicket from "./pages/PublicTicket";
+import CheckerPortal from "./pages/CheckerPortal";
 
 // customer
 import CustomerLayout from "./components/CustomerLayout";
@@ -35,6 +38,7 @@ import Copilot from "./pages/organizer/Copilot";
 import Settlements from "./pages/organizer/Settlements";
 import Checkin from "./pages/organizer/Checkin";
 import Onboarding from "./pages/organizer/Onboarding";
+import AccessControl from "./pages/organizer/AccessControl";
 
 // admin
 import AdminLayout from "./pages/admin/AdminLayout";
@@ -71,6 +75,8 @@ function AppRouter() {
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/legal/:slug" element={<LegalPage />} />
       <Route path="/events/:id" element={<EventDetail />} />
+      <Route path="/t/:token" element={<PublicTicket />} />
+      <Route path="/scan" element={<CheckerPortal />} />
 
       {/* customer */}
       <Route element={<RoleRoute role="customer"><CustomerLayout /></RoleRoute>}>
@@ -97,6 +103,7 @@ function AppRouter() {
         <Route path="copilot" element={<Copilot />} />
         <Route path="settlements" element={<Settlements />} />
         <Route path="checkin" element={<Checkin />} />
+        <Route path="access" element={<AccessControl />} />
         <Route path="onboarding" element={<Onboarding />} />
         <Route path="support" element={<Support />} />
       </Route>
@@ -124,7 +131,9 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <AppRouter />
+        <ErrorBoundary>
+          <AppRouter />
+        </ErrorBoundary>
         <Toaster position="top-center" richColors />
       </BrowserRouter>
     </AuthProvider>

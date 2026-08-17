@@ -1,39 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional
 from datetime import date, timedelta
 
 from core import db, get_optional_user, get_config
+from event_utils import event_card, public_event, public_occs, occs
 
 router = APIRouter()
-
-
-def _min_price(e):
-    prices = [c.get("price", 0) for c in e.get("ticket_categories", []) if not e.get("is_free")]
-    return min(prices) if prices else 0
-
-
-def _event_dates(e):
-    return sorted([s.get("date") for s in e.get("shows", []) if s.get("date")])
-
-
-def _capacity(e):
-    return sum(c.get("quantity", 0) for c in e.get("ticket_categories", []))
-
-
-def _sold(e):
-    return sum(c.get("sold", 0) for c in e.get("ticket_categories", []))
-
-
-def _card(e):
-    dates = _event_dates(e)
-    return {
-        "id": e["id"], "title": e["title"], "banner": e.get("banner"), "images": e.get("images", []),
-        "city": e.get("city"), "venue": e.get("venue"), "genre": e.get("genre"), "category": e.get("category"),
-        "tags": e.get("tags", []), "min_price": _min_price(e), "is_free": e.get("is_free", False),
-        "date": dates[0] if dates else None, "dates": dates, "is_featured": e.get("is_featured", False),
-        "capacity": _capacity(e), "sold": _sold(e), "age_restriction": e.get("age_restriction"),
-        "summary": (e.get("description") or "")[:180],
-    }
 
 
 def _date_range(kind, frm=None, to=None):
@@ -55,11 +27,18 @@ def _date_range(kind, frm=None, to=None):
     return None, None
 
 
-async def _published_events(city=None):
-    q = {"status": "published"}
-    if city and city.lower() != "all":
-        q["city"] = city
-    return await db.events.find(q, {"_id": 0}).to_list(500)
+async def _published_events():
+    return await db.events.find({"status": "published"}, {"_id": 0}).to_list(500)
+
+
+def _has_public(e):
+    return len(public_occs(e)) > 0
+
+
+def _matches_city(card, city):
+    if not city or city.lower() == "all":
+        return True
+    return city in (card.get("cities") or [])
 
 
 @router.get("/genres")
@@ -83,17 +62,18 @@ async def config_public():
 
 @router.get("/events/discovery")
 async def discovery(city: Optional[str] = None):
-    events = await _published_events(city)
-    cards = [_card(e) for e in events]
+    events = [e for e in await _published_events() if _has_public(e)]
+    cards = [event_card(e) for e in events]
+    cards = [c for c in cards if _matches_city(c, city)]
     today = date.today()
     ws, we = _date_range("weekend")
 
     def in_range(c, s, e):
-        return c["date"] and s and e and s.isoformat() <= c["date"] <= e.isoformat()
+        return any(s and e and s.isoformat() <= d <= e.isoformat() for d in (c.get("dates") or []))
 
     featured = [c for c in cards if c["is_featured"]][:6]
     trending = sorted(cards, key=lambda c: c["sold"], reverse=True)[:8]
-    today_events = [c for c in cards if c["date"] == today.isoformat()][:8]
+    today_events = [c for c in cards if today.isoformat() in (c.get("dates") or [])][:8]
     weekend = [c for c in cards if in_range(c, ws, we)][:8]
     next7 = [c for c in cards if in_range(c, today, today + timedelta(days=7))][:12]
     by_genre = {}
@@ -113,8 +93,9 @@ async def list_events(city: Optional[str] = None, genre: Optional[str] = None, q
                       date_filter: Optional[str] = None, frm: Optional[str] = None, to: Optional[str] = None,
                       price_min: Optional[float] = None, price_max: Optional[float] = None,
                       sort: str = "date"):
-    events = await _published_events(city)
-    cards = [_card(e) for e in events]
+    events = [e for e in await _published_events() if _has_public(e)]
+    cards = [event_card(e) for e in events]
+    cards = [c for c in cards if _matches_city(c, city)]
     if genre and genre.lower() != "all":
         cards = [c for c in cards if (c["genre"] or "").lower() == genre.lower()]
     if q:
@@ -123,7 +104,7 @@ async def list_events(city: Optional[str] = None, genre: Optional[str] = None, q
     if date_filter:
         s, e = _date_range(date_filter, frm, to)
         if s and e:
-            cards = [c for c in cards if c["date"] and s.isoformat() <= c["date"] <= e.isoformat()]
+            cards = [c for c in cards if any(s.isoformat() <= d <= e.isoformat() for d in (c.get("dates") or []))]
     if price_min is not None:
         cards = [c for c in cards if c["min_price"] >= price_min]
     if price_max is not None:
@@ -147,11 +128,9 @@ async def event_detail(event_id: str, user=Depends(get_optional_user)):
         if not is_owner:
             raise HTTPException(404, "Event not found")
     org = await db.users.find_one({"id": e.get("organizer_id")}, {"_id": 0, "password_hash": 0})
-    e["organizer_name"] = (org or {}).get("name") if org else None
-    e["min_price"] = _min_price(e)
-    e["capacity"] = _capacity(e)
-    e["sold"] = _sold(e)
-    return e
+    out = public_event(e)
+    out["organizer_name"] = (org or {}).get("name") if org else None
+    return out
 
 
 @router.get("/legal")
@@ -169,5 +148,4 @@ async def legal_detail(slug: str):
 
 @router.get("/services")
 async def public_services():
-    svcs = await db.services.find({"active": True}, {"_id": 0}).sort("order", 1).to_list(200)
-    return svcs
+    return await db.services.find({"active": True}, {"_id": 0}).sort("order", 1).to_list(200)

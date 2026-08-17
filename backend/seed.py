@@ -1,19 +1,20 @@
 import os
 from datetime import date, timedelta
 
-from core import db, gen_id, now_iso, hash_password, verify_password, logger
+from core import db, gen_id, gen_pin, gen_code, now_iso, hash_password, verify_password, logger
+
+SEED_VERSION = "phase2-v2"
 
 
-def img(photo_id, ar="landscape"):
-    fit = "crop"
-    return f"https://images.unsplash.com/photo-{photo_id}?w=1200&q=80&auto=format&fit={fit}"
+def img(photo_id):
+    return f"https://images.unsplash.com/photo-{photo_id}?w=1200&q=80&auto=format&fit=crop"
 
 
 def d(offset):
     return (date.today() + timedelta(days=offset)).isoformat()
 
 
-def _upcoming_weekend():
+def _weekend():
     today = date.today()
     sat = today + timedelta((5 - today.weekday()) % 7)
     return sat.isoformat()
@@ -61,6 +62,15 @@ SERVICES = [
 
 
 async def run_seed():
+    # ---- one-time reset for the Phase-2 occurrence schema ----
+    marker = await db.config.find_one({"key": "seed_version"})
+    if not marker or marker.get("value") != SEED_VERSION:
+        for coll in ("events", "bookings", "tickets", "invoices", "waitlists", "invites",
+                     "approval_requests", "checkers", "service_orders", "ai_sessions"):
+            await db[coll].delete_many({})
+        await db.config.update_one({"key": "seed_version"}, {"$set": {"value": SEED_VERSION}}, upsert=True)
+        logger.info(f"Seed reset for {SEED_VERSION}")
+
     # ---- admin ----
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@eventra.example").lower()
     admin_pw = os.environ.get("ADMIN_PASSWORD", "Admin@12345")
@@ -74,20 +84,16 @@ async def run_seed():
     elif not verify_password(admin_pw, existing.get("password_hash") or ""):
         await db.users.update_one({"email": admin_email}, {"$set": {"password_hash": hash_password(admin_pw), "role": "admin"}})
 
-    # ---- config ----
     if not await db.config.find_one({"key": "platform"}):
         await db.config.insert_one({"key": "platform", "brand_name": "Eventra"})
 
-    # ---- cities ----
     if await db.cities.count_documents({}) == 0:
         await db.cities.insert_many([{"id": gen_id("city_"), "name": c, "enabled": True} for c in CITIES])
 
-    # ---- genres ----
     if await db.genres.count_documents({}) == 0:
         await db.genres.insert_many([{"id": gen_id("gen_"), "name": n, "icon": ic, "color": col,
                                       "enabled": True, "order": i} for i, (n, ic, col) in enumerate(GENRES)])
 
-    # ---- services ----
     if await db.services.count_documents({}) == 0:
         docs = []
         for i, (name, cat, icon, short, model, price, desc) in enumerate(SERVICES):
@@ -97,7 +103,6 @@ async def run_seed():
                          "active": True, "city_restrictions": [], "order": i, "created_at": now_iso()})
         await db.services.insert_many(docs)
 
-    # ---- legal ----
     if await db.legal_docs.count_documents({}) == 0:
         legal = [
             ("privacy-policy", "Privacy Policy", "<p>Eventra respects your privacy. We collect only the data needed to provide ticketing, discovery and organizer services, and we protect sensitive documents (GST, PAN, bank) with encryption and role-based access.</p>"),
@@ -110,7 +115,6 @@ async def run_seed():
                                           "effective_date": now_iso()[:10], "published": True,
                                           "updated_at": now_iso()} for s, t, c in legal])
 
-    # ---- agreement template ----
     if await db.agreement_templates.count_documents({}) == 0:
         await db.agreement_templates.insert_one({
             "id": gen_id("agr_"), "version": "1.0", "title": "Eventra Organizer Agreement",
@@ -119,12 +123,9 @@ async def run_seed():
                         "<ul><li>Provide accurate KYC, GST and PAN information.</li>"
                         "<li>Honour all confirmed bookings and stated refund policies.</li>"
                         "<li>Accept platform commission and settlement terms.</li>"
-                        "<li>Comply with venue safety, tax and content regulations.</li>"
-                        "<li>Allow Eventra to process payments and settle net proceeds to the verified payout account.</li></ul>"
-                        "<p>Eventra reserves the right to moderate, suspend or remove events that violate these terms.</p>"),
+                        "<li>Comply with venue safety, tax and content regulations.</li></ul>"),
             "active": True, "created_at": now_iso()})
 
-    # ---- coupons ----
     if await db.coupons.count_documents({}) == 0:
         await db.coupons.insert_many([
             {"id": gen_id("cpn_"), "code": "WELCOME10", "type": "percent", "value": 10, "min_amount": 500,
@@ -135,35 +136,30 @@ async def run_seed():
              "description": "Flat ₹100 off on orders above ₹800", "created_at": now_iso()},
         ])
 
-    # ---- faqs ----
     if await db.faqs.count_documents({}) == 0:
         await db.faqs.insert_many([
-            {"id": gen_id("faq_"), "question": "How do I get my tickets?", "answer": "After payment, your QR M-tickets appear instantly under My Tickets and are emailed to you.", "category": "Booking", "audience": "customer", "published": True, "created_at": now_iso()},
-            {"id": gen_id("faq_"), "question": "Can I cancel a booking?", "answer": "Yes, if the event allows it. Go to My Bookings and choose Cancel. Refunds follow the event's policy.", "category": "Refunds", "audience": "customer", "published": True, "created_at": now_iso()},
+            {"id": gen_id("faq_"), "question": "How do I get my tickets?", "answer": "After payment, your QR M-tickets appear instantly under My Tickets and are emailed to you. Open a ticket to show its full-screen QR at the gate.", "category": "Booking", "audience": "customer", "published": True, "created_at": now_iso()},
+            {"id": gen_id("faq_"), "question": "Can I cancel a booking?", "answer": "Yes, if the event allows it. Go to My Bookings and choose Cancel. Refunds follow the event's policy and rewards are reversed.", "category": "Refunds", "audience": "customer", "published": True, "created_at": now_iso()},
+            {"id": gen_id("faq_"), "question": "What are checkpoints on my ticket?", "answer": "Some events have multiple access points like Entry, Dinner and VIP Lounge. Your ticket category decides which checkpoints you can access — shown as badges on your ticket.", "category": "Tickets", "audience": "customer", "published": True, "created_at": now_iso()},
+            {"id": gen_id("faq_"), "question": "How do invite-only and RSVP events work?", "answer": "Invite-only shows need a private invite link. RSVP shows let you confirm attendance, and approval shows need the organizer to approve your request first.", "category": "Booking", "audience": "customer", "published": True, "created_at": now_iso()},
             {"id": gen_id("faq_"), "question": "How do I become an organizer?", "answer": "Sign up as an organizer, complete KYC, sign the agreement and get admin approval to publish events.", "category": "Organizer", "audience": "organizer", "published": True, "created_at": now_iso()},
-            {"id": gen_id("faq_"), "question": "How are settlements calculated?", "answer": "Gross sales minus refunds, gateway charges, platform commission and applicable taxes equals your settlement.", "category": "Payments", "audience": "organizer", "published": True, "created_at": now_iso()},
+            {"id": gen_id("faq_"), "question": "How do ticket checkers work?", "answer": "From your dashboard, add checkers with a name, email and PIN, and assign them to events and checkpoints. They sign in at the Checker portal with email+PIN or your event's shared code+PIN and scan QR tickets.", "category": "Operations", "audience": "organizer", "published": True, "created_at": now_iso()},
         ])
 
-    # ---- competitors ----
     if await db.competitors.count_documents({}) == 0:
         await db.competitors.insert_many([
             {"id": gen_id("cmp_"), "competitor": "BookMyShow", "service": "Ticketing", "fee": "₹30-50/ticket",
              "commission": "~7-10%", "convenience_charge": "Yes", "source": "Public checkout", "last_verified": now_iso()[:10],
              "notes": "Convenience fee varies by event", "created_at": now_iso()},
-            {"id": gen_id("cmp_"), "competitor": "AllEvents", "service": "Listing", "fee": "Varies",
-             "commission": "~5-8%", "convenience_charge": "Yes", "source": "Public site", "last_verified": now_iso()[:10],
-             "notes": "Free basic listing available", "created_at": now_iso()},
         ])
 
-    # ---- cms ----
     if not await db.cms.find_one({"key": "home"}):
-        await db.cms.insert_one({"key": "home",
-                                 "hero_title": "Discover events you'll love.",
+        await db.cms.insert_one({"key": "home", "hero_title": "Discover events you'll love.",
                                  "shortcuts": ["Today", "Weekend", "Comedy", "Music", "Trending", "Near Me"],
                                  "support": {"phone": "+91 79000 00000", "whatsapp": "+91 79000 00000",
                                              "email": "support@eventra.example", "hours": "Mon-Sat, 10am - 7pm IST"}})
 
-    # ---- demo customer ----
+    # ---- demo customer (mobile set for mobile-OTP demo) ----
     if not await db.users.find_one({"email": "customer@eventra.example"}):
         await db.users.insert_one({
             "id": gen_id("user_"), "email": "customer@eventra.example", "password_hash": hash_password("Customer@123"),
@@ -171,7 +167,7 @@ async def run_seed():
             "mobile": "+919800000001", "email_verified": True, "mobile_verified": True, "google_linked": False,
             "status": "active", "rewards_balance": 100, "created_at": now_iso(), "updated_at": now_iso()})
 
-    # ---- demo organizer + events ----
+    # ---- demo organizer ----
     org = await db.users.find_one({"email": "organizer@eventra.example"})
     if not org:
         org_id = gen_id("user_")
@@ -194,89 +190,147 @@ async def run_seed():
                                              "account_number": "stored_securely", "account_number_masked": "••••4582",
                                              "ifsc": "HDFC0000123", "bank_name": "HDFC Bank", "status": "verified",
                                              "updated_at": now_iso()})
-        await _seed_events(org_id)
+    else:
+        org_id = org["id"]
+
+    # ---- events (seed if empty) ----
+    if await db.events.count_documents({}) == 0:
+        events = await _seed_events(org_id)
+        # demo checker on the multi-checkpoint concert
+        concert = next((e for e in events if "Sufi" in e["title"]), events[0])
+        if await db.checkers.count_documents({}) == 0:
+            await db.checkers.insert_one({
+                "id": gen_id("chk_"), "organizer_id": org_id, "name": "Gate Team A",
+                "email": "checker@eventra.example", "pin": "1234",
+                "event_ids": [concert["id"]], "checkpoint_ids": [], "active": True,
+                "created_by": "seed", "created_at": now_iso(), "updated_at": now_iso()})
 
 
-def _cat(name, typ, price, qty, sold):
-    return {"id": gen_id("cat_"), "name": name, "type": typ, "price": float(price),
-            "quantity": qty, "sold": sold, "per_user_limit": 6}
+def _cat(name, typ, price, qty, sold, cp_ids, per_user=6, per_txn=6, low=15, waitlist=False):
+    return {"id": gen_id("cat_"), "name": name, "type": typ, "price": float(price), "quantity": qty,
+            "sold": sold, "per_user_limit": per_user, "per_txn_limit": per_txn,
+            "low_stock_threshold": low, "waitlist_enabled": waitlist, "checkpoint_ids": cp_ids}
 
 
 async def _seed_events(org_id):
-    wknd = _upcoming_weekend()
-    events = [
-        {"title": "Standup Night Live: Comedy Blast", "genre": "Comedy", "city": "Ahmedabad",
-         "venue": "YMCA Club Auditorium", "banner": img("1521424159246-e4a66f267e4b"),
-         "images": [img("1511671782779-c97d3d27a1d4")], "date": d(2), "featured": True,
-         "desc": "An electric night of the funniest comedians in Gujarat. Non-stop laughter guaranteed with fresh sets and crowd work.",
-         "tags": ["comedy", "standup", "live", "weekend"], "age": "16+",
-         "cats": [_cat("Early Bird", "Early Bird", 399, 200, 150), _cat("Regular", "Regular", 599, 300, 120), _cat("VIP", "VIP", 1299, 50, 20)]},
-        {"title": "Sufi Nights: Live Concert", "genre": "Music", "city": "Ahmedabad",
-         "venue": "Riverfront Event Ground", "banner": img("1565035010268-a3816f98589a"),
-         "images": [img("1459749411175-04bf5292ceea")], "date": wknd, "featured": True,
-         "desc": "A soulful evening of Sufi and fusion music under the stars by the riverfront. Bring your friends and feel the vibe.",
-         "tags": ["music", "concert", "sufi", "weekend", "night"], "age": "All ages",
-         "cats": [_cat("Regular", "Regular", 799, 600, 380), _cat("Gold", "VIP", 1999, 150, 90), _cat("Group of 4", "Group", 2799, 100, 30)]},
-        {"title": "Navratri Garba Utsav 2026", "genre": "Garba", "city": "Surat",
-         "venue": "Vesu Party Plot", "banner": img("1603646315107-acbf16a28c6e"),
-         "images": [img("1700539690091-fb8d1678f101")], "date": d(5), "featured": True,
-         "desc": "The grandest Garba experience with live dhol, traditional attire and thousands of dancers. A Gujarat must-attend.",
-         "tags": ["garba", "navratri", "dance", "festival"], "age": "All ages",
-         "cats": [_cat("Season Pass", "Regular", 2499, 1000, 640), _cat("Daily Pass", "Regular", 499, 500, 300), _cat("VIP Lounge", "VIP", 4999, 80, 25)]},
-        {"title": "Shakespeare Reimagined: Theatre", "genre": "Theatre", "city": "Mumbai",
-         "venue": "Prithvi Theatre", "banner": img("1503095396549-807759245b35"),
-         "images": [img("1514306191717-452ec28c7814")], "date": d(6), "featured": False,
-         "desc": "A modern retelling of a Shakespeare classic by an award-winning ensemble. Powerful, moving theatre.",
-         "tags": ["theatre", "drama", "play"], "age": "12+",
-         "cats": [_cat("Balcony", "Regular", 499, 120, 60), _cat("Orchestra", "VIP", 999, 100, 70)]},
-        {"title": "TechForward: Startup Summit", "genre": "Business", "city": "Bengaluru",
-         "venue": "KTPO Convention Centre", "banner": img("1594122230689-45899d9e6f69"),
-         "images": [img("1540575467063-178a50c2df87")], "date": d(9), "featured": False,
-         "desc": "India's fastest-growing founders, investors and operators under one roof. Keynotes, panels and networking.",
-         "tags": ["business", "startup", "conference", "networking"], "age": "18+",
-         "cats": [_cat("Delegate", "Regular", 1499, 400, 210), _cat("Investor", "VIP", 4999, 100, 40)]},
-        {"title": "Kids Carnival & Fun Fest", "genre": "Kids", "city": "Pune",
-         "venue": "Amanora Park", "banner": img("1636717944794-858fe2fea698"),
-         "images": [img("1536331014686-7c8210a64010")], "date": wknd, "featured": False,
-         "desc": "A magical day of games, rides, face painting and shows for children and families. Fun for all ages.",
-         "tags": ["kids", "family", "carnival", "weekend"], "age": "All ages",
-         "cats": [_cat("Child Entry", "Regular", 299, 500, 220), _cat("Family Pack", "Group", 999, 200, 80)]},
-        {"title": "Premier League Cricket Finals", "genre": "Sports", "city": "Ahmedabad",
-         "venue": "Narendra Modi Stadium", "banner": img("1594470117722-de4b9a02ebed"),
-         "images": [], "date": d(12), "featured": True,
-         "desc": "Witness the electrifying finals live at the world's largest cricket stadium. Unmatched atmosphere.",
-         "tags": ["sports", "cricket", "finals", "stadium"], "age": "All ages",
-         "cats": [_cat("General Stand", "Regular", 999, 5000, 3200), _cat("Premium Stand", "VIP", 3999, 1000, 700), _cat("Corporate Box", "VIP", 12999, 50, 30)]},
-        {"title": "Indie Music Festival", "genre": "Concert", "city": "Delhi",
-         "venue": "JLN Stadium Grounds", "banner": img("1470229722913-7c0e2dbbafd3"),
-         "images": [img("1533174072545-7a4b6ad7a6c3")], "date": d(1), "featured": False,
-         "desc": "Two stages, twelve indie bands, food trucks and great vibes. The capital's favourite music weekend.",
-         "tags": ["music", "indie", "festival", "today"], "age": "16+",
-         "cats": [_cat("Early Bird", "Early Bird", 899, 800, 600), _cat("Regular", "Regular", 1299, 700, 250), _cat("VIP", "VIP", 2999, 200, 120)]},
-        {"title": "Improv Comedy Workshop", "genre": "Workshops", "city": "Ahmedabad",
-         "venue": "The Comedy Lab", "banner": img("1511671782779-c97d3d27a1d4"),
-         "images": [], "date": d(3), "featured": False,
-         "desc": "Learn the art of improv from professional comedians in this hands-on beginner-friendly workshop.",
-         "tags": ["workshop", "comedy", "improv", "learn"], "age": "18+",
-         "cats": [_cat("Participant", "Regular", 799, 40, 22)]},
-    ]
+    wknd = _weekend()
     docs = []
-    for e in events:
-        docs.append({
-            "id": gen_id("evt_"), "organizer_id": org_id, "title": e["title"], "description": e["desc"],
+
+    def build(title, genre, banner, images, desc, tags, age, featured, checkpoint_names, occ_specs):
+        cps = [{"id": gen_id("cp_"), "name": n, "order": i} for i, n in enumerate(checkpoint_names)]
+        cp_ids = [c["id"] for c in cps]
+
+        def cp(idxs):
+            return [cp_ids[i] for i in idxs] if idxs is not None else list(cp_ids)
+
+        occurrences = []
+        for spec in occ_specs:
+            cats = []
+            for c in spec["cats"]:
+                cats.append(_cat(c["name"], c.get("type", "Regular"), c["price"], c["qty"], c["sold"],
+                                 cp(c.get("cp")), c.get("per_user", 6), c.get("per_txn", 6),
+                                 c.get("low", 15), c.get("waitlist", False)))
+            occurrences.append({
+                "id": gen_id("occ_"), "label": spec.get("label", ""), "date": spec["date"],
+                "time": spec.get("time", "19:00"), "venue": spec["venue"], "address": f"{spec['venue']}, {spec['city']}",
+                "city": spec["city"], "status": "scheduled", "mode": spec.get("mode", "public"),
+                "requires_payment": spec.get("requires_payment", True), "is_free": spec.get("is_free", False),
+                "ticket_categories": cats})
+        return {
+            "id": gen_id("evt_"), "organizer_id": org_id, "title": title, "description": desc,
             "highlights": ["Live experience", "Great venue", "Limited seats available"],
-            "banner": e["banner"], "images": e["images"], "video": None, "venue": e["venue"],
-            "address": f"{e['venue']}, {e['city']}", "city": e["city"], "genre": e["genre"],
-            "category": e["genre"], "age_restriction": e["age"], "tags": e["tags"],
+            "banner": banner, "images": images, "video": None, "genre": genre, "category": genre,
+            "age_restriction": age, "tags": tags,
             "terms": "Entry subject to security check. No outside food or drinks. Tickets non-transferable.",
             "faqs": [{"q": "Is re-entry allowed?", "a": "Yes, with a valid wristband."},
                      {"q": "Are tickets refundable?", "a": "As per the event refund policy."}],
             "refund_policy": "Full refund up to 48 hours before the event.",
             "cancellation_policy": "Cancellations allowed up to 24 hours before the event.",
-            "is_free": False, "ticket_categories": e["cats"],
-            "shows": [{"id": gen_id("show_"), "date": e["date"], "time": "19:00", "capacity": sum(c["quantity"] for c in e["cats"])}],
-            "is_featured": e["featured"], "status": "published", "promo_copy": "Book now — limited seats!",
-            "seo": {"title": e["title"], "description": e["desc"][:150]},
-            "created_at": now_iso(), "updated_at": now_iso(), "published_at": now_iso()})
-    await db.events.insert_many(docs)
-    logger.info(f"Seeded {len(docs)} demo events")
+            "checkpoints": cps, "occurrences": occurrences, "is_featured": featured, "status": "published",
+            "promo_copy": "Book now — limited seats!", "seo": {"title": title, "description": desc[:150]},
+            "checkin_code": gen_code(6), "checkin_pin": gen_pin(4),
+            "created_at": now_iso(), "updated_at": now_iso(), "published_at": now_iso()}
+
+    docs.append(build(
+        "Standup Comedy Tour: Live", "Comedy", img("1521424159246-e4a66f267e4b"), [img("1511671782779-c97d3d27a1d4")],
+        "A national tour of Gujarat's funniest comedians. Same show, two cities — pick your date and venue.",
+        ["comedy", "standup", "tour", "weekend"], "16+", True, ["Entry", "VIP Lounge"],
+        [{"label": "Ahmedabad Show", "city": "Ahmedabad", "venue": "YMCA Club Auditorium", "date": d(2),
+          "cats": [{"name": "Early Bird", "type": "Early Bird", "price": 399, "qty": 200, "sold": 200, "cp": [0], "waitlist": True},
+                   {"name": "Regular", "type": "Regular", "price": 599, "qty": 300, "sold": 120, "cp": [0]},
+                   {"name": "VIP", "type": "VIP", "price": 1299, "qty": 50, "sold": 20, "cp": [0, 1], "per_user": 4}]},
+         {"label": "Mumbai Show", "city": "Mumbai", "venue": "The Habitat, Khar", "date": d(4),
+          "cats": [{"name": "Regular", "type": "Regular", "price": 699, "qty": 250, "sold": 90, "cp": [0]},
+                   {"name": "VIP", "type": "VIP", "price": 1499, "qty": 40, "sold": 12, "cp": [0, 1]}]}]))
+
+    docs.append(build(
+        "Sufi Nights: Live Concert", "Music", img("1565035010268-a3816f98589a"), [img("1459749411175-04bf5292ceea")],
+        "A soulful evening of Sufi and fusion music by the riverfront. Choose Regular, Gold (with dinner) or Platinum (VIP lounge).",
+        ["music", "concert", "sufi", "weekend", "night"], "All ages", True, ["Entry", "Dinner", "VIP Lounge"],
+        [{"city": "Ahmedabad", "venue": "Riverfront Event Ground", "date": wknd,
+          "cats": [{"name": "Regular", "type": "Regular", "price": 799, "qty": 600, "sold": 380, "cp": [0]},
+                   {"name": "Gold (+Dinner)", "type": "VIP", "price": 1999, "qty": 150, "sold": 90, "cp": [0, 1]},
+                   {"name": "Platinum", "type": "VIP", "price": 3499, "qty": 60, "sold": 25, "cp": [0, 1, 2], "per_user": 4}]}]))
+
+    docs.append(build(
+        "Navratri Garba Utsav 2026", "Garba", img("1603646315107-acbf16a28c6e"), [img("1700539690091-fb8d1678f101")],
+        "The grandest Garba experience with live dhol and thousands of dancers — across two nights.",
+        ["garba", "navratri", "dance", "festival"], "All ages", True, ["Entry"],
+        [{"label": "Night 1", "city": "Surat", "venue": "Vesu Party Plot", "date": d(5),
+          "cats": [{"name": "Daily Pass", "type": "Regular", "price": 499, "qty": 500, "sold": 300, "cp": None},
+                   {"name": "VIP Lounge", "type": "VIP", "price": 4999, "qty": 80, "sold": 25, "cp": None}]},
+         {"label": "Night 2", "city": "Surat", "venue": "Vesu Party Plot", "date": d(6),
+          "cats": [{"name": "Daily Pass", "type": "Regular", "price": 499, "qty": 500, "sold": 210, "cp": None},
+                   {"name": "VIP Lounge", "type": "VIP", "price": 4999, "qty": 80, "sold": 18, "cp": None}]}]))
+
+    docs.append(build(
+        "TechForward: Startup Summit", "Business", img("1594122230689-45899d9e6f69"), [img("1540575467063-178a50c2df87")],
+        "India's fastest-growing founders and investors under one roof. Attendance is by organizer approval.",
+        ["business", "startup", "conference", "networking"], "18+", False, ["Entry"],
+        [{"city": "Bengaluru", "venue": "KTPO Convention Centre", "date": d(9), "mode": "approval", "requires_payment": True,
+          "cats": [{"name": "Delegate", "type": "Regular", "price": 1499, "qty": 400, "sold": 210, "cp": None},
+                   {"name": "Investor", "type": "VIP", "price": 4999, "qty": 100, "sold": 40, "cp": None}]}]))
+
+    docs.append(build(
+        "Midnight Gala (Invite Only)", "Concert", img("1470229722913-7c0e2dbbafd3"), [img("1533174072545-7a4b6ad7a6c3")],
+        "An exclusive, invite-only night. Accessible only through a private invite link — complimentary for invitees.",
+        ["exclusive", "gala", "invite", "night"], "21+", False, ["Entry", "VIP Lounge"],
+        [{"city": "Mumbai", "venue": "The Terrace, Bandra", "date": d(7), "mode": "invite_only",
+          "requires_payment": False, "is_free": True,
+          "cats": [{"name": "Invitee", "type": "VIP", "price": 0, "qty": 120, "sold": 30, "cp": None, "per_user": 2}]}]))
+
+    docs.append(build(
+        "Kids Carnival & Fun Fest", "Kids", img("1636717944794-858fe2fea698"), [img("1536331014686-7c8210a64010")],
+        "A magical day of games, rides and shows for families. Free entry — just RSVP to confirm your spot.",
+        ["kids", "family", "carnival", "weekend"], "All ages", False, ["Entry"],
+        [{"city": "Pune", "venue": "Amanora Park", "date": wknd, "mode": "rsvp", "is_free": True,
+          "cats": [{"name": "Family RSVP", "type": "Regular", "price": 0, "qty": 500, "sold": 220, "cp": None, "per_user": 6}]}]))
+
+    docs.append(build(
+        "Premier League Cricket Finals", "Sports", img("1594470117722-de4b9a02ebed"), [],
+        "Witness the electrifying finals live at the world's largest cricket stadium.",
+        ["sports", "cricket", "finals", "stadium"], "All ages", True, ["Entry"],
+        [{"city": "Ahmedabad", "venue": "Narendra Modi Stadium", "date": d(12),
+          "cats": [{"name": "General Stand", "type": "Regular", "price": 999, "qty": 5000, "sold": 3200, "cp": None},
+                   {"name": "Premium Stand", "type": "VIP", "price": 3999, "qty": 1000, "sold": 700, "cp": None},
+                   {"name": "Corporate Box", "type": "VIP", "price": 12999, "qty": 50, "sold": 30, "cp": None, "per_user": 10}]}]))
+
+    docs.append(build(
+        "Indie Music Festival", "Concert", img("1470229722913-7c0e2dbbafd3"), [img("1533174072545-7a4b6ad7a6c3")],
+        "Two stages, twelve indie bands, food trucks and great vibes. The capital's favourite music weekend.",
+        ["music", "indie", "festival", "today"], "16+", False, ["Entry", "Backstage"],
+        [{"city": "Delhi", "venue": "JLN Stadium Grounds", "date": d(1),
+          "cats": [{"name": "Early Bird", "type": "Early Bird", "price": 899, "qty": 800, "sold": 600, "cp": [0]},
+                   {"name": "Regular", "type": "Regular", "price": 1299, "qty": 700, "sold": 250, "cp": [0]},
+                   {"name": "VIP + Backstage", "type": "VIP", "price": 2999, "qty": 200, "sold": 120, "cp": [0, 1]}]}]))
+
+    docs.append(build(
+        "Improv Comedy Workshop", "Workshops", img("1511671782779-c97d3d27a1d4"), [],
+        "Learn improv from professional comedians in this hands-on, beginner-friendly workshop. RSVP + pay to reserve.",
+        ["workshop", "comedy", "improv", "learn"], "18+", False, ["Entry"],
+        [{"city": "Ahmedabad", "venue": "The Comedy Lab", "date": d(3), "mode": "rsvp", "requires_payment": True,
+          "cats": [{"name": "Participant", "type": "Regular", "price": 799, "qty": 40, "sold": 22, "cp": None, "per_user": 2}]}]))
+
+    await db.events.insert_many([dict(e) for e in docs])
+    logger.info(f"Seeded {len(docs)} demo events (occurrence schema)")
+    return docs

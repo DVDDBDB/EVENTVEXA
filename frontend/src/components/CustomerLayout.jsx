@@ -12,6 +12,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "./ui/select";
 import { toast } from "sonner";
+import AIChatbot from "./AIChatbot";
 
 const MENU = [
   { to: "/bookings", label: "My Bookings", icon: Receipt },
@@ -98,6 +99,8 @@ export default function CustomerLayout() {
       <main className="flex-1">
         <Outlet context={{ city }} />
       </main>
+
+      <AIChatbot />
 
       <footer className="border-t border-border mt-16">
         <div className="mx-auto max-w-7xl px-4 md:px-6 py-10 flex flex-col md:flex-row justify-between gap-6">

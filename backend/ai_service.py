@@ -3,6 +3,7 @@ import json
 import logging
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
+from event_utils import event_min_price, event_dates, event_cities
 
 logger = logging.getLogger("eventra.ai")
 
@@ -65,8 +66,9 @@ async def _text_complete(session_id: str, system: str, prompt: str):
 # ---------------- Customer: find events ----------------
 async def find_events(query: str, city: str, candidates: list, session_id: str):
     slim = [{
-        "id": e["id"], "title": e["title"], "genre": e.get("genre"), "city": e.get("city"),
-        "date": (e.get("shows") or [{}])[0].get("date"), "min_price": e.get("min_price"),
+        "id": e["id"], "title": e["title"], "genre": e.get("genre"),
+        "city": ", ".join(event_cities(e)) or e.get("city"),
+        "date": (event_dates(e) or [None])[0], "min_price": event_min_price(e),
         "tags": e.get("tags", []), "summary": (e.get("description") or "")[:160],
     } for e in candidates]
     system = ("You are Eventra's AI event discovery assistant for India. You ONLY recommend events from the "
@@ -223,3 +225,27 @@ async def copilot(message: str, analytics: dict, services: list, session_id: str
     txt = await _text_complete(session_id, system, user)
     return txt or ("Based on your current numbers, focus on featured listing and WhatsApp/social promotion to lift "
                    "sales in the final days. Consider a limited early-bird discount to create urgency.")
+
+
+# ---------------- AI Support chatbot ----------------
+async def support_chat(message: str, faqs: list, user_name: str, session_id: str):
+    kb = [{"q": f.get("question"), "a": f.get("answer")} for f in faqs]
+    system = ("You are Eventra's friendly customer support assistant for an Indian event ticketing platform. "
+              "Answer using ONLY the provided FAQ knowledge base and general knowledge of how the Eventra platform works "
+              "(booking, QR tickets, refunds, event credits, organizer onboarding, check-in). Be warm and concise. "
+              "If the user's question is not covered, needs a human agent, involves a specific account/booking issue, "
+              "a refund dispute, or anything you are unsure about, set escalate=true and gently offer to connect them to the team.")
+    prompt = (f"User's name: {user_name or 'there'}\nFAQ knowledge base (JSON): {json.dumps(kb)}\n\n"
+              f"User message: {message}\n\n"
+              "Return JSON: {\"reply\": friendly answer (max 90 words), \"escalate\": true|false}")
+    data = await _json_complete(session_id, system, prompt)
+    if not data or "reply" not in data:
+        low = (message or "").lower()
+        canned = None
+        for f in faqs:
+            if any(w in (f.get("question", "") + " " + f.get("answer", "")).lower() for w in low.split() if len(w) > 3):
+                canned = f.get("answer")
+                break
+        return {"reply": canned or "I'm not fully sure about that — let me connect you with our support team.",
+                "escalate": canned is None}
+    return {"reply": data.get("reply"), "escalate": bool(data.get("escalate"))}

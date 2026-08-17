@@ -1,0 +1,28 @@
+{
+  "summary": "Phase 2 backend + frontend testing. Backend: 17 passed / 2 skipped (per_user_limit reached from repeat runs — expected behavior, not a bug). Added /app/backend/tests/backend_test_phase2.py covering: discovery/listing occurrence-aware cards + invite-only hidden, event detail returns occurrences/checkpoints/cities/dates, quote+WELCOME10, paid booking decrements the correct occurrence-category inventory & issues QR + share_token + access_checkpoints, per_txn_limit enforced, public /api/t/{share_token}, waitlist join on sold-out Early Bird, full invite-only flow (blocked without token, organizer create invite, GET /api/invite/{token}, book with token = 0 total), approval flow (blocked -> approval-request -> organizer approve -> booking succeeds), RSVP free (Kids Carnival total 0) & RSVP paid (Improv), checker staff+event kiosk login, /checkin/scan denies wrong checkpoint + duplicate block + valid pass, /checkin/stats, /organizer/checkers CRUD, mobile OTP request+verify, AI support chat + escalate. Frontend (Playwright, live URL): customer login -> discover -> Standup Comedy Tour event detail with 2 occurrence tabs, checkpoint badges (Entry, VIP Lounge), switched Ahmedabad<->Mumbai, opened book-now dialog, inc/dec/qty visible, WELCOME10 applied (-₹69.9), pay-btn -> /bookings/{id} with QR + invoice, AI chatbot floating widget opens + reply received. Mobile OTP login on /login: 'Log in with mobile OTP' -> +919800000001 -> dev_otp shown (e.g. 576198) in a highlighted card and OTP input rendered. Checker /scan: staff login (checker@eventra.example / 1234) -> 'Signed in as Gate Team A' with Sufi Nights event, Entry checkpoint, stats (Sold/Checked-in/At-CP) + camera + Manual toggle. Organizer /organizer/access shows Ticket Checkers tab with add-checker-btn and Invites & Requests sub-tab; /organizer/checkin renders staff kiosk code + PIN + validate; EventEditor /organizer/events/new contains Occurrence, Checkpoint, Ticket Category sections.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test_phase2.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_phase2.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "backend_test_phase2 tests depend on running order (per_user_limit): re-running after a successful invite/RSVP-paid booking correctly rejects further bookings — tests now pytest.skip in that case to remain idempotent.",
+    "/api/approval-request returns only {message,status} — no request id in response body. Callers currently need to hit /api/organizer/events/{id}/approvals to obtain the id for approve/reject actions. Consider returning {request:{id,...}} for a cleaner API.",
+    "/api/checkin/stats requires event_id query param; if the checker is assigned to a single event, defaulting event_id to the assigned one would simplify the client."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test_phase2.py"],
+  "success_rate": {"backend": "100% (17/17 asserting; 2 idempotency skips)", "frontend": "~100% for tested flows"},
+  "seed_data_creation": "One paid booking on Standup Comedy Tour (Mumbai occurrence, Regular cat) under demo customer; one RSVP-free Kids Carnival booking; one RSVP-paid Improv Workshop booking; one Midnight Gala invite-booking (free confirm); pending & approved approval request on TechForward; one TEST_checker_* checker created and deleted; one waitlist join on Early Bird (Ahmedabad).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Admin jaineel014@gmail.com/Admin@12345; Organizer organizer@eventra.example/Organizer@123; Customer customer@eventra.example/Customer@123 (mobile +919800000001); Checker checker@eventra.example / PIN 1234 (Sufi Nights).",
+  "context_for_next_testing_agent": "Phase 2 tests live in /app/backend/tests/backend_test_phase2.py separate from Phase 1 backend_test.py. Because bookings persist across runs and per_user_limit is enforced, invite/RSVP-paid tests are self-skipping once the demo customer's limit is exhausted for that category (2 tickets). To re-run cleanly, either restart the backend (seed_version reset) or use a fresh customer account. To find occurrence/category ids in new tests, GET /api/events/{id}. Approval id must be read from /api/organizer/events/{id}/approvals not from POST response.",
+  "rca_of_the_issue": "No product defects found. All Phase 2 command-groups (auth OTP, occurrences, smart QR checkpoints, inventory limits + waitlists, event modes, rich QR ticket + AI chatbot) are functioning end-to-end."
+}

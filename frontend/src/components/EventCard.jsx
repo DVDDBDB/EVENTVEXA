@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { MapPin, CalendarBlank, Fire } from "@phosphor-icons/react";
+import { MapPin, CalendarBlank, Fire, MapPinLine } from "@phosphor-icons/react";
 import { SmartImage } from "./shared";
 import { money } from "../lib/api";
 
@@ -11,15 +11,27 @@ function fmtDate(d) {
   } catch { return d; }
 }
 
+const MODE_BADGE = { rsvp: "RSVP", approval: "Approval" };
+
 export default function EventCard({ event, ratio = "poster", featured = false }) {
+  const dates = event.dates && event.dates.length ? event.dates : (event.date ? [event.date] : []);
+  const cities = event.cities && event.cities.length ? event.cities : (event.city ? [event.city] : []);
+  const dateLabel = dates.length > 1 ? `${fmtDate(dates[0])} +${dates.length - 1}` : fmtDate(dates[0]);
+  const cityLabel = cities.length > 1 ? `${cities.length} cities` : (cities[0] || "—");
+  const specialMode = (event.modes || []).find((m) => m !== "public");
+
   return (
-    <Link to={`/events/${event.id}`} data-testid={`event-card-${event.id}`}
-      className="group block card-lift">
+    <Link to={`/events/${event.id}`} data-testid={`event-card-${event.id}`} className="group block card-lift">
       <div className="relative">
         <SmartImage src={event.banner} alt={event.title} ratio={featured ? "video" : ratio} />
         {event.is_featured && (
           <span className="absolute top-3 left-3 z-[2] inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-dark text-white text-xs font-semibold">
             <Fire weight="fill" size={13} className="text-primary" /> Featured
+          </span>
+        )}
+        {specialMode && MODE_BADGE[specialMode] && (
+          <span className="absolute bottom-3 left-3 z-[2] px-2.5 py-1 rounded-full bg-navy text-white text-[10px] font-bold uppercase tracking-wide">
+            {MODE_BADGE[specialMode]}
           </span>
         )}
         <span className="absolute top-3 right-3 z-[2] px-2.5 py-1 rounded-full bg-background/90 text-foreground text-xs font-semibold capitalize">
@@ -31,15 +43,18 @@ export default function EventCard({ event, ratio = "poster", featured = false })
           {event.title}
         </h3>
         <div className="mt-1.5 flex items-center gap-3 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1"><CalendarBlank size={13} /> {fmtDate(event.date)}</span>
-          <span className="inline-flex items-center gap-1 truncate"><MapPin size={13} /> {event.city}</span>
+          <span className="inline-flex items-center gap-1"><CalendarBlank size={13} /> {dateLabel}</span>
+          <span className="inline-flex items-center gap-1 truncate">
+            {cities.length > 1 ? <MapPinLine size={13} /> : <MapPin size={13} />} {cityLabel}
+          </span>
         </div>
-        <div className="mt-2 text-sm">
+        <div className="mt-2 flex items-center justify-between text-sm">
           {event.is_free ? (
             <span className="font-semibold text-emerald-700">Free</span>
           ) : (
             <span className="font-semibold">{money(event.min_price)} <span className="text-muted-foreground font-normal text-xs">onwards</span></span>
           )}
+          {event.occurrence_count > 1 && <span className="text-xs text-muted-foreground">{event.occurrence_count} shows</span>}
         </div>
       </div>
     </Link>

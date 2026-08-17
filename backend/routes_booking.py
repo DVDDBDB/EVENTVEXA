@@ -1,5 +1,6 @@
 import io
 import base64
+import secrets
 import qrcode
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,6 +9,7 @@ from typing import List, Optional
 
 from core import (db, gen_id, now_iso, get_current_user, require_roles, get_config, notify, clean, audit_log)
 from email_service import send_generic_email
+from event_utils import find_occ, find_cat, occ_paid, cats, public_event
 
 router = APIRouter()
 
@@ -19,7 +21,7 @@ class QuoteItem(BaseModel):
 
 class QuoteBody(BaseModel):
     event_id: str
-    show_id: Optional[str] = None
+    occurrence_id: str
     items: List[QuoteItem]
     coupon_code: Optional[str] = None
     use_credits: bool = False
@@ -27,6 +29,7 @@ class QuoteBody(BaseModel):
 
 class BookBody(QuoteBody):
     payment_method_id: Optional[str] = None
+    invite_token: Optional[str] = None
 
 
 def make_qr(data: str) -> str:
@@ -63,8 +66,12 @@ async def _compute(body, user, cfg):
     event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
     if not event or event["status"] != "published":
         raise HTTPException(404, "Event not available for booking.")
-    cat_map = {c["id"]: c for c in event.get("ticket_categories", [])}
-    line_items, subtotal = [], 0.0
+    occ = find_occ(event, body.occurrence_id)
+    if not occ or occ.get("status") == "cancelled":
+        raise HTTPException(404, "This show is not available for booking.")
+    paid = occ_paid(occ)
+    cat_map = {c["id"]: c for c in cats(occ)}
+    line_items, subtotal, total_qty = [], 0.0, 0
     for it in body.items:
         if it.qty <= 0:
             continue
@@ -73,24 +80,36 @@ async def _compute(body, user, cfg):
             raise HTTPException(400, "Invalid ticket category.")
         avail = cat.get("quantity", 0) - cat.get("sold", 0)
         if it.qty > avail:
-            raise HTTPException(400, f"Only {avail} '{cat['name']}' tickets left.")
-        limit = cat.get("per_user_limit") or 10
-        if it.qty > limit:
-            raise HTTPException(400, f"Max {limit} '{cat['name']}' tickets per booking.")
-        price = 0 if event.get("is_free") else cat.get("price", 0)
+            raise HTTPException(400, f"Only {max(0, avail)} '{cat['name']}' tickets left." if avail > 0 else f"'{cat['name']}' is sold out.")
+        txn_limit = cat.get("per_txn_limit") or cat.get("per_user_limit") or 10
+        if it.qty > txn_limit:
+            raise HTTPException(400, f"Max {txn_limit} '{cat['name']}' tickets per transaction.")
+        user_limit = cat.get("per_user_limit") or 10
+        already = await db.tickets.count_documents({"user_id": user["id"], "occurrence_id": occ["id"],
+                                                    "category_id": cat["id"], "status": "valid"})
+        if already + it.qty > user_limit:
+            raise HTTPException(400, f"You can hold at most {user_limit} '{cat['name']}' tickets (you already have {already}).")
+        price = cat.get("price", 0) if paid else 0
         line = price * it.qty
         subtotal += line
-        line_items.append({"category_id": it.category_id, "name": cat["name"], "type": cat.get("type"),
-                           "unit_price": price, "qty": it.qty, "line_total": line})
+        total_qty += it.qty
+        line_items.append({"category_id": cat["id"], "name": cat["name"], "type": cat.get("type"),
+                           "unit_price": price, "qty": it.qty, "line_total": line,
+                           "checkpoint_ids": cat.get("checkpoint_ids", [])})
     if not line_items:
         raise HTTPException(400, "Select at least one ticket.")
+    base_result = {"event": event, "occurrence": occ, "paid": paid, "line_items": line_items,
+                   "total_qty": total_qty, "currency_symbol": cfg["currency_symbol"]}
+    if not paid:
+        base_result.update({"subtotal": 0.0, "discount": 0.0, "coupon": None, "convenience_fee": 0.0,
+                            "gst": 0.0, "credits_amount": 0.0, "credits_points": 0, "total": 0.0, "earn_points": 0})
+        return base_result
     discount, coupon = await _validate_coupon(body.coupon_code, subtotal)
     base = subtotal - discount
-    conv_fee = 0.0 if event.get("is_free") else round(base * cfg["convenience_fee_percent"] / 100.0 + cfg["convenience_fee_flat"], 2)
+    conv_fee = round(base * cfg["convenience_fee_percent"] / 100.0 + cfg["convenience_fee_flat"], 2)
     gst = round(conv_fee * cfg["gst_percent"] / 100.0, 2)
-    credits_amount = 0.0
-    credits_points = 0
-    if body.use_credits and cfg["rewards"].get("enabled", True) and not event.get("is_free"):
+    credits_amount, credits_points = 0.0, 0
+    if body.use_credits and cfg["rewards"].get("enabled", True):
         bal = user.get("rewards_balance", 0)
         pv = cfg["rewards"]["point_value"]
         max_by_pct = base * cfg["rewards"]["max_redeem_percent"] / 100.0
@@ -102,12 +121,10 @@ async def _compute(body, user, cfg):
             credits_points = 0
     total = round(max(0.0, base + conv_fee + gst - credits_amount), 2)
     earn = int(base // 100) * cfg["rewards"]["points_per_100"] if cfg["rewards"].get("enabled", True) else 0
-    return {
-        "event": event, "line_items": line_items, "subtotal": round(subtotal, 2),
-        "discount": discount, "coupon": coupon, "convenience_fee": conv_fee, "gst": gst,
-        "credits_amount": credits_amount, "credits_points": credits_points, "total": total,
-        "earn_points": earn, "currency_symbol": cfg["currency_symbol"],
-    }
+    base_result.update({"subtotal": round(subtotal, 2), "discount": discount, "coupon": coupon,
+                        "convenience_fee": conv_fee, "gst": gst, "credits_amount": credits_amount,
+                        "credits_points": credits_points, "total": total, "earn_points": earn})
+    return base_result
 
 
 @router.post("/bookings/quote")
@@ -115,6 +132,7 @@ async def quote(body: QuoteBody, user=Depends(require_roles("customer"))):
     cfg = await get_config()
     q = await _compute(body, user, cfg)
     q.pop("event")
+    q.pop("occurrence")
     q.pop("coupon", None)
     return q
 
@@ -122,79 +140,121 @@ async def quote(body: QuoteBody, user=Depends(require_roles("customer"))):
 @router.post("/bookings")
 async def create_booking(body: BookBody, user=Depends(require_roles("customer"))):
     cfg = await get_config()
+    event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
+    if not event or event["status"] != "published":
+        raise HTTPException(404, "Event not available for booking.")
+    occ = find_occ(event, body.occurrence_id)
+    if not occ:
+        raise HTTPException(404, "Show not found.")
+    mode = occ.get("mode", "public")
+    invite = None
+    approval = None
+    if mode == "invite_only":
+        if not body.invite_token:
+            raise HTTPException(403, "This is an invite-only show. A valid invite link is required.")
+        invite = await db.invites.find_one({"token": body.invite_token, "event_id": event["id"],
+                                            "occurrence_id": occ["id"]})
+        if not invite:
+            raise HTTPException(403, "Invalid invite link.")
+        if invite.get("expires_at") and invite["expires_at"] < now_iso():
+            raise HTTPException(403, "This invite link has expired.")
+        if invite.get("max_uses") and invite.get("used_count", 0) >= invite["max_uses"]:
+            raise HTTPException(403, "This invite link has been fully used.")
+    if mode == "approval":
+        approval = await db.approval_requests.find_one({"event_id": event["id"], "occurrence_id": occ["id"],
+                                                        "user_id": user["id"], "status": "approved"})
+        if not approval:
+            raise HTTPException(403, "Your request to attend must be approved before you can book.")
+
     q = await _compute(body, user, cfg)
-    event = q["event"]
-    # decrement stock
+    booking_id = gen_id("bkg_")
+    checkpoints = {c["id"]: c["name"] for c in event.get("checkpoints", [])}
+    occ_label = occ.get("label") or f"{occ.get('city')} · {occ.get('date')}"
+
     for li in q["line_items"]:
         res = await db.events.update_one(
-            {"id": event["id"], "ticket_categories.id": li["category_id"]},
-            {"$inc": {"ticket_categories.$.sold": li["qty"]}})
+            {"id": event["id"]},
+            {"$inc": {"occurrences.$[o].ticket_categories.$[c].sold": li["qty"]}},
+            array_filters=[{"o.id": occ["id"]}, {"c.id": li["category_id"]}])
         if res.modified_count == 0:
             raise HTTPException(400, "Could not reserve tickets, please retry.")
-    booking_id = gen_id("bkg_")
-    # tickets
+
     tickets = []
-    show = (event.get("shows") or [{}])[0]
     for li in q["line_items"]:
+        access = [checkpoints[c] for c in li.get("checkpoint_ids", []) if c in checkpoints]
         for _ in range(li["qty"]):
             code = gen_id("TKT").upper()[:16]
             payload = f"EVENTRA|{booking_id}|{code}"
-            t = {"id": gen_id("tkt_"), "booking_id": booking_id, "user_id": user["id"],
-                 "event_id": event["id"], "event_title": event["title"], "venue": event.get("venue"),
-                 "city": event.get("city"), "show_date": show.get("date"), "show_time": show.get("time"),
-                 "category": li["name"], "code": code, "qr": make_qr(payload), "status": "valid",
-                 "checked_in": False, "created_at": now_iso()}
-            tickets.append(t)
+            tickets.append({
+                "id": gen_id("tkt_"), "booking_id": booking_id, "user_id": user["id"],
+                "event_id": event["id"], "event_title": event["title"],
+                "occurrence_id": occ["id"], "occurrence_label": occ_label,
+                "venue": occ.get("venue"), "city": occ.get("city"),
+                "show_date": occ.get("date"), "show_time": occ.get("time"),
+                "category": li["name"], "category_id": li["category_id"], "code": code,
+                "qr": make_qr(payload), "status": "valid", "checked_in": False,
+                "checkpoint_ids": li.get("checkpoint_ids", []), "access_checkpoints": access,
+                "scans": [], "mode": mode, "holder_name": user.get("name"),
+                "share_token": secrets.token_urlsafe(9), "created_at": now_iso()})
     if tickets:
         await db.tickets.insert_many([dict(t) for t in tickets])
-    # rewards: redeem then earn
-    if q["credits_points"] > 0:
-        await db.rewards_transactions.insert_one({"id": gen_id(), "user_id": user["id"], "type": "redeem",
-                                                  "reason": f"Redeemed on {event['title']}", "points": -q["credits_points"],
-                                                  "status": "redeemed", "booking_id": booking_id, "created_at": now_iso()})
-        await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": -q["credits_points"]}})
-    if q["earn_points"] > 0:
-        await db.rewards_transactions.insert_one({"id": gen_id(), "user_id": user["id"], "type": "earn",
-                                                  "reason": f"Booking {event['title']}", "points": q["earn_points"],
-                                                  "status": "available", "booking_id": booking_id, "created_at": now_iso()})
-        await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": q["earn_points"]}})
-    if q["coupon"]:
-        await db.coupons.update_one({"code": q["coupon"]["code"]}, {"$inc": {"used_count": 1}})
-    # invoice
-    invoice = {"id": gen_id("inv_"), "invoice_number": _inv_no(), "type": "ticket", "booking_id": booking_id,
-               "buyer": {"id": user["id"], "name": user.get("name"), "email": user["email"]},
-               "seller": {"id": event.get("organizer_id"), "name": "Eventra (on behalf of organizer)"},
-               "line_items": q["line_items"], "subtotal": q["subtotal"], "discount": q["discount"],
-               "convenience_fee": q["convenience_fee"], "tax": q["gst"], "credits": q["credits_amount"],
-               "total": q["total"], "status": "paid", "txn_ref": gen_id("txn_").upper()[:14],
-               "created_at": now_iso()}
-    await db.invoices.insert_one(dict(invoice))
+
+    invoice = None
+    if q["paid"]:
+        if q["credits_points"] > 0:
+            await db.rewards_transactions.insert_one({"id": gen_id(), "user_id": user["id"], "type": "redeem",
+                                                      "reason": f"Redeemed on {event['title']}", "points": -q["credits_points"],
+                                                      "status": "redeemed", "booking_id": booking_id, "created_at": now_iso()})
+            await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": -q["credits_points"]}})
+        if q["earn_points"] > 0:
+            await db.rewards_transactions.insert_one({"id": gen_id(), "user_id": user["id"], "type": "earn",
+                                                      "reason": f"Booking {event['title']}", "points": q["earn_points"],
+                                                      "status": "available", "booking_id": booking_id, "created_at": now_iso()})
+            await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": q["earn_points"]}})
+        if q["coupon"]:
+            await db.coupons.update_one({"code": q["coupon"]["code"]}, {"$inc": {"used_count": 1}})
+        invoice = {"id": gen_id("inv_"), "invoice_number": _inv_no(), "type": "ticket", "booking_id": booking_id,
+                   "buyer": {"id": user["id"], "name": user.get("name"), "email": user["email"]},
+                   "seller": {"id": event.get("organizer_id"), "name": "Eventra (on behalf of organizer)"},
+                   "line_items": q["line_items"], "subtotal": q["subtotal"], "discount": q["discount"],
+                   "convenience_fee": q["convenience_fee"], "tax": q["gst"], "credits": q["credits_amount"],
+                   "total": q["total"], "status": "paid", "txn_ref": gen_id("txn_").upper()[:14],
+                   "created_at": now_iso()}
+        await db.invoices.insert_one(dict(invoice))
+
+    if invite:
+        await db.invites.update_one({"id": invite["id"]}, {"$inc": {"used_count": 1}})
+    if approval:
+        await db.approval_requests.update_one({"id": approval["id"]}, {"$set": {"status": "booked", "updated_at": now_iso()}})
+
     booking = {"id": booking_id, "user_id": user["id"], "event_id": event["id"], "event_title": event["title"],
-               "event_banner": event.get("banner"), "city": event.get("city"), "venue": event.get("venue"),
-               "show_date": show.get("date"), "show_time": show.get("time"),
+               "event_banner": event.get("banner"), "occurrence_id": occ["id"], "occurrence_label": occ_label,
+               "mode": mode, "city": occ.get("city"), "venue": occ.get("venue"),
+               "show_date": occ.get("date"), "show_time": occ.get("time"),
                "line_items": q["line_items"], "subtotal": q["subtotal"], "discount": q["discount"],
                "convenience_fee": q["convenience_fee"], "gst": q["gst"], "credits_amount": q["credits_amount"],
-               "total": q["total"], "status": "confirmed", "payment_status": "paid",
-               "payment_method_id": body.payment_method_id, "invoice_id": invoice["id"],
-               "invoice_number": invoice["invoice_number"], "ticket_count": len(tickets),
-               "earned_points": q["earn_points"], "created_at": now_iso()}
+               "total": q["total"], "paid": q["paid"], "status": "confirmed",
+               "payment_status": "paid" if q["paid"] else "free",
+               "payment_method_id": body.payment_method_id,
+               "invoice_id": (invoice or {}).get("id"), "invoice_number": (invoice or {}).get("invoice_number"),
+               "ticket_count": len(tickets), "earned_points": q["earn_points"], "created_at": now_iso()}
     await db.bookings.insert_one(dict(booking))
-    await audit_log(user["id"], "booking.created", "booking", booking_id, {"total": q["total"]})
+    await audit_log(user["id"], "booking.created", "booking", booking_id, {"total": q["total"], "mode": mode})
     await notify(user["id"], "whatsapp", "booking", "Booking confirmed",
-                 f"Your booking for {event['title']} is confirmed. {len(tickets)} ticket(s).")
+                 f"Your booking for {event['title']} ({occ_label}) is confirmed. {len(tickets)} ticket(s).")
+    paid_line = f"Total paid: ₹{q['total']}." if q["paid"] else "This is a complimentary / RSVP entry — no payment required."
     await send_generic_email(user["email"], user.get("name"), "Your tickets are confirmed",
-                             [f"Booking for {event['title']} is confirmed.",
-                              f"Tickets: {len(tickets)}. Total paid: ₹{q['total']}.",
-                              f"Invoice: {invoice['invoice_number']}. Show your QR ticket at the venue."])
+                             [f"Booking for {event['title']} ({occ_label}) is confirmed.",
+                              f"Tickets: {len(tickets)}. {paid_line}",
+                              "Show your QR ticket at the venue gate."])
     booking["tickets"] = clean(tickets)
-    booking["invoice"] = clean(invoice)
+    booking["invoice"] = clean(invoice) if invoice else None
     return booking
 
 
 @router.get("/bookings")
 async def my_bookings(status: Optional[str] = None, user=Depends(get_current_user)):
-    q = {"user_id": user["id"]}
-    bookings = await db.bookings.find(q, {"_id": 0}).sort("created_at", -1).to_list(200)
+    bookings = await db.bookings.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
     today = now_iso()[:10]
     for b in bookings:
         if b["status"] in ("cancelled", "refunded"):
@@ -214,7 +274,7 @@ async def booking_detail(booking_id: str, user=Depends(get_current_user)):
     if not b:
         raise HTTPException(404, "Booking not found")
     b["tickets"] = await db.tickets.find({"booking_id": booking_id}, {"_id": 0}).to_list(50)
-    b["invoice"] = await db.invoices.find_one({"id": b.get("invoice_id")}, {"_id": 0})
+    b["invoice"] = await db.invoices.find_one({"id": b.get("invoice_id")}, {"_id": 0}) if b.get("invoice_id") else None
     return b
 
 
@@ -225,13 +285,12 @@ async def cancel_booking(booking_id: str, user=Depends(get_current_user)):
         raise HTTPException(404, "Booking not found")
     if b["status"] != "confirmed":
         raise HTTPException(400, "This booking cannot be cancelled.")
-    event = await db.events.find_one({"id": b["event_id"]}, {"_id": 0})
-    if event:
-        for li in b["line_items"]:
-            await db.events.update_one({"id": event["id"], "ticket_categories.id": li["category_id"]},
-                                       {"$inc": {"ticket_categories.$.sold": -li["qty"]}})
+    for li in b["line_items"]:
+        await db.events.update_one(
+            {"id": b["event_id"]},
+            {"$inc": {"occurrences.$[o].ticket_categories.$[c].sold": -li["qty"]}},
+            array_filters=[{"o.id": b.get("occurrence_id")}, {"c.id": li["category_id"]}])
     await db.tickets.update_many({"booking_id": booking_id}, {"$set": {"status": "cancelled"}})
-    # reverse rewards
     if b.get("earned_points"):
         await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": -b["earned_points"]}})
         await db.rewards_transactions.insert_one({"id": gen_id(), "user_id": user["id"], "type": "reversal",
@@ -244,21 +303,146 @@ async def cancel_booking(booking_id: str, user=Depends(get_current_user)):
         await db.rewards_transactions.insert_one({"id": gen_id(), "user_id": user["id"], "type": "refund",
                                                   "reason": "Credits refunded on cancellation", "points": pts,
                                                   "status": "available", "booking_id": booking_id, "created_at": now_iso()})
-    refund = {"id": gen_id("inv_"), "invoice_number": _inv_no(), "type": "refund", "booking_id": booking_id,
-              "buyer": {"id": user["id"], "name": user.get("name"), "email": user["email"]},
-              "line_items": b["line_items"], "subtotal": b["subtotal"], "total": -b["total"], "status": "refunded",
-              "txn_ref": gen_id("rfn_").upper()[:14], "created_at": now_iso()}
-    await db.invoices.insert_one(dict(refund))
+    refund_no = None
+    if b.get("paid") and b.get("total", 0) > 0:
+        refund = {"id": gen_id("inv_"), "invoice_number": _inv_no(), "type": "refund", "booking_id": booking_id,
+                  "buyer": {"id": user["id"], "name": user.get("name"), "email": user["email"]},
+                  "line_items": b["line_items"], "subtotal": b["subtotal"], "total": -b["total"], "status": "refunded",
+                  "txn_ref": gen_id("rfn_").upper()[:14], "created_at": now_iso()}
+        await db.invoices.insert_one(dict(refund))
+        refund_no = refund["invoice_number"]
     await db.bookings.update_one({"id": booking_id}, {"$set": {"status": "refunded", "payment_status": "refunded",
-                                                               "refund_invoice": refund["invoice_number"]}})
+                                                               "refund_invoice": refund_no}})
     await notify(user["id"], "whatsapp", "refund", "Booking cancelled",
-                 f"Your booking for {b['event_title']} was cancelled and refund initiated.")
-    return {"message": "Booking cancelled and refund initiated.", "refund_invoice": refund["invoice_number"]}
+                 f"Your booking for {b['event_title']} was cancelled.")
+    return {"message": "Booking cancelled and refund initiated.", "refund_invoice": refund_no}
 
 
 @router.get("/tickets")
 async def my_tickets(user=Depends(get_current_user)):
     return {"tickets": await db.tickets.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)}
+
+
+@router.get("/tickets/{ticket_id}")
+async def ticket_detail(ticket_id: str, user=Depends(get_current_user)):
+    t = await db.tickets.find_one({"id": ticket_id, "user_id": user["id"]}, {"_id": 0})
+    if not t:
+        raise HTTPException(404, "Ticket not found")
+    return t
+
+
+@router.get("/t/{share_token}")
+async def public_ticket(share_token: str):
+    t = await db.tickets.find_one({"share_token": share_token}, {"_id": 0})
+    if not t:
+        raise HTTPException(404, "Ticket not found or link expired.")
+    return {"event_title": t.get("event_title"), "occurrence_label": t.get("occurrence_label"),
+            "category": t.get("category"), "code": t.get("code"), "qr": t.get("qr"),
+            "status": t.get("status"), "checked_in": t.get("checked_in"), "venue": t.get("venue"),
+            "city": t.get("city"), "show_date": t.get("show_date"), "show_time": t.get("show_time"),
+            "access_checkpoints": t.get("access_checkpoints", []), "holder_name": t.get("holder_name")}
+
+
+# ---------------- Waitlist ----------------
+class WaitlistBody(BaseModel):
+    event_id: str
+    occurrence_id: str
+    category_id: str
+    qty: int = 1
+
+
+@router.post("/waitlist")
+async def join_waitlist(body: WaitlistBody, user=Depends(require_roles("customer"))):
+    event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
+    if not event:
+        raise HTTPException(404, "Event not found")
+    occ = find_occ(event, body.occurrence_id)
+    cat = find_cat(occ, body.category_id) if occ else None
+    if not cat or not cat.get("waitlist_enabled"):
+        raise HTTPException(400, "Waitlist is not available for this ticket.")
+    existing = await db.waitlists.find_one({"user_id": user["id"], "occurrence_id": occ["id"],
+                                            "category_id": cat["id"], "status": "waiting"})
+    if existing:
+        return {"message": "You're already on the waitlist. We'll notify you if a spot opens up."}
+    await db.waitlists.insert_one({"id": gen_id("wl_"), "user_id": user["id"], "user_name": user.get("name"),
+                                   "user_email": user["email"], "event_id": event["id"], "event_title": event["title"],
+                                   "occurrence_id": occ["id"], "occurrence_label": occ.get("label") or occ.get("date"),
+                                   "category_id": cat["id"], "category_name": cat["name"], "qty": body.qty,
+                                   "status": "waiting", "created_at": now_iso()})
+    await notify(user["id"], "email", "waitlist", "You're on the waitlist",
+                 f"You joined the waitlist for {cat['name']} · {event['title']}. We'll email you if a spot opens.")
+    return {"message": "Added to the waitlist. We'll notify you if a spot opens up."}
+
+
+# ---------------- Invite (public link) ----------------
+@router.get("/invite/{token}")
+async def invite_info(token: str):
+    inv = await db.invites.find_one({"token": token}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invite not found.")
+    event = await db.events.find_one({"id": inv["event_id"], "status": "published"}, {"_id": 0})
+    if not event:
+        raise HTTPException(404, "Event no longer available.")
+    occ = find_occ(event, inv["occurrence_id"])
+    if not occ:
+        raise HTTPException(404, "Show no longer available.")
+    valid = True
+    reason = None
+    if inv.get("expires_at") and inv["expires_at"] < now_iso():
+        valid, reason = False, "This invite link has expired."
+    elif inv.get("max_uses") and inv.get("used_count", 0) >= inv["max_uses"]:
+        valid, reason = False, "This invite link has been fully used."
+    out = public_event(event)
+    return {"event": out, "occurrence": occ, "requires_payment": occ_paid(occ),
+            "valid": valid, "reason": reason, "token": token}
+
+
+# ---------------- Approval requests (customer) ----------------
+class ApprovalBody(BaseModel):
+    event_id: str
+    occurrence_id: str
+    qty: int = 1
+    note: Optional[str] = None
+
+
+@router.post("/approval-request")
+async def request_approval(body: ApprovalBody, user=Depends(require_roles("customer"))):
+    event = await db.events.find_one({"id": body.event_id, "status": "published"}, {"_id": 0})
+    if not event:
+        raise HTTPException(404, "Event not found")
+    occ = find_occ(event, body.occurrence_id)
+    if not occ or occ.get("mode") != "approval":
+        raise HTTPException(400, "This show does not require approval.")
+    existing = await db.approval_requests.find_one({"event_id": event["id"], "occurrence_id": occ["id"],
+                                                    "user_id": user["id"], "status": {"$in": ["pending", "approved"]}})
+    if existing:
+        return {"message": "Your request is already submitted.", "status": existing["status"]}
+    doc = {"id": gen_id("apr_"), "event_id": event["id"], "event_title": event["title"],
+           "occurrence_id": occ["id"], "occurrence_label": occ.get("label") or occ.get("date"),
+           "organizer_id": event["organizer_id"], "user_id": user["id"], "user_name": user.get("name"),
+           "user_email": user["email"], "qty": body.qty, "note": body.note, "status": "pending",
+           "created_at": now_iso(), "updated_at": now_iso()}
+    await db.approval_requests.insert_one(dict(doc))
+    await notify(event["organizer_id"], "inapp", "approval", "New attendance request",
+                 f"{user.get('name')} requested to attend {event['title']}.")
+    return {"message": "Request submitted. You'll be notified once the organizer approves.", "status": "pending"}
+
+
+@router.get("/approval-request")
+async def my_approval(event_id: str, occurrence_id: str, user=Depends(require_roles("customer"))):
+    r = await db.approval_requests.find_one({"event_id": event_id, "occurrence_id": occurrence_id,
+                                             "user_id": user["id"]}, {"_id": 0}, sort=[("created_at", -1)])
+    return {"request": r}
+
+
+@router.get("/rewards")
+async def rewards(user=Depends(get_current_user)):
+    txns = await db.rewards_transactions.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    earned = sum(t["points"] for t in txns if t["type"] == "earn")
+    redeemed = sum(-t["points"] for t in txns if t["type"] == "redeem")
+    cfg = await get_config()
+    return {"balance": user.get("rewards_balance", 0), "earned": earned, "redeemed": redeemed,
+            "point_value": cfg["rewards"]["point_value"], "config": cfg["rewards"], "transactions": txns}
 
 
 @router.get("/invoices")
@@ -275,16 +459,6 @@ async def invoice_detail(invoice_id: str, user=Depends(get_current_user)):
     if user["role"] != "admin" and inv.get("buyer", {}).get("id") != user["id"] and inv.get("seller", {}).get("id") != user["id"]:
         raise HTTPException(403, "Not allowed")
     return inv
-
-
-@router.get("/rewards")
-async def rewards(user=Depends(get_current_user)):
-    txns = await db.rewards_transactions.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
-    earned = sum(t["points"] for t in txns if t["type"] == "earn")
-    redeemed = sum(-t["points"] for t in txns if t["type"] == "redeem")
-    cfg = await get_config()
-    return {"balance": user.get("rewards_balance", 0), "earned": earned, "redeemed": redeemed,
-            "point_value": cfg["rewards"]["point_value"], "config": cfg["rewards"], "transactions": txns}
 
 
 class CouponValidate(BaseModel):

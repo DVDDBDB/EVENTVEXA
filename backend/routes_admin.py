@@ -227,12 +227,15 @@ async def a_update_config(body: dict, user=Depends(admin_dep)):
 # ---------------- Events moderation ----------------
 @router.get("/admin/events")
 async def a_events(status: Optional[str] = None, user=Depends(admin_dep)):
+    from event_utils import event_sold, event_capacity, event_cities
     q = {} if not status else {"status": status}
     evs = await db.events.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
     for e in evs:
         org = await db.users.find_one({"id": e.get("organizer_id")}, {"_id": 0, "password_hash": 0})
         e["organizer_name"] = (org or {}).get("name")
-        e["sold"] = sum(c.get("sold", 0) for c in e.get("ticket_categories", []))
+        e["sold"] = event_sold(e)
+        e["capacity"] = event_capacity(e)
+        e["cities"] = event_cities(e)
     return {"events": evs}
 
 
@@ -401,3 +404,32 @@ async def a_update_cms(body: dict, user=Depends(admin_dep)):
 @router.get("/admin/audit-logs")
 async def a_audit(user=Depends(admin_dep)):
     return {"logs": await db.audit_logs.find({}, {"_id": 0}).sort("created_at", -1).to_list(300)}
+
+
+# ---------------- Ticket Checkers (global) ----------------
+@router.get("/admin/checkers")
+async def a_checkers(user=Depends(admin_dep)):
+    return {"checkers": await db.checkers.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)}
+
+
+@router.post("/admin/checkers")
+async def a_create_checker(body: dict, user=Depends(admin_dep)):
+    event_ids = body.get("event_ids", [])
+    org_id = body.get("organizer_id")
+    if event_ids and not org_id:
+        ev = await db.events.find_one({"id": event_ids[0]}, {"_id": 0})
+        org_id = (ev or {}).get("organizer_id")
+    c = {"id": gen_id("chk_"), "organizer_id": org_id, "name": body["name"].strip(),
+         "email": body["email"].lower().strip(), "pin": str(body["pin"]).strip(),
+         "event_ids": event_ids, "checkpoint_ids": body.get("checkpoint_ids", []),
+         "active": body.get("active", True), "created_by": "admin",
+         "created_at": now_iso(), "updated_at": now_iso()}
+    await db.checkers.insert_one(dict(c))
+    await audit_log(user["id"], "checker.created", "checker", c["id"])
+    return clean(c)
+
+
+@router.delete("/admin/checkers/{cid}")
+async def a_delete_checker(cid: str, user=Depends(admin_dep)):
+    await db.checkers.delete_one({"id": cid})
+    return {"message": "Checker removed."}
