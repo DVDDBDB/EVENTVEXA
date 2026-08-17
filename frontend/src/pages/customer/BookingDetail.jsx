@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { ArrowLeft, MapPin, CalendarBlank, DownloadSimple, XCircle } from "@phosphor-icons/react";
+import { ArrowLeft, MapPin, CalendarBlank, DownloadSimple, XCircle, FilePdf, WhatsappLogo, EnvelopeSimple } from "@phosphor-icons/react";
 import { PageLoader, StatusBadge } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "../../components/ui/alert-dialog";
@@ -12,6 +12,7 @@ export default function BookingDetail() {
   const navigate = useNavigate();
   const [b, setB] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [dl, setDl] = useState(false);
 
   const load = () => api.get(`/bookings/${id}`).then((r) => setB(r.data)).finally(() => setLoading(false));
   useEffect(() => { load(); }, [id]);
@@ -19,6 +20,28 @@ export default function BookingDetail() {
   const cancel = async () => {
     try { const { data } = await api.post(`/bookings/${id}/cancel`); toast.success(data.message); load(); }
     catch (e) { toast.error(apiErr(e)); }
+  };
+
+  const downloadPdf = async () => {
+    setDl(true);
+    try {
+      const res = await api.get(`/bookings/${id}/ticket.pdf`, { responseType: "blob" });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Eventra-Ticket-${(b.event_title || "event").replace(/\s+/g, "_")}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Ticket PDF downloaded.");
+    } catch (e) { toast.error("Couldn't download the ticket PDF."); }
+    finally { setDl(false); }
+  };
+
+  const sendWhatsapp = () => {
+    const first = (b.tickets || [])[0];
+    const link = first ? `${window.location.origin}/t/${first.share_token}` : `${window.location.origin}/bookings/${id}`;
+    const url = b.whatsapp_link || `https://wa.me/?text=${encodeURIComponent(`My Eventra ticket for ${b.event_title} (${b.occurrence_label || ""}). View: ${link}`)}`;
+    window.open(url, "_blank");
   };
 
   if (loading) return <PageLoader />;
@@ -38,6 +61,19 @@ export default function BookingDetail() {
         </div>
         <StatusBadge status={b.status} />
       </div>
+
+      {b.status === "confirmed" && (
+        <div className="mb-6 rounded-xl border border-border bg-card p-4">
+          <div className="flex items-start gap-2 text-sm text-muted-foreground">
+            <EnvelopeSimple size={17} className="text-emerald-600 mt-0.5 shrink-0" />
+            <span>A branded <span className="font-semibold text-foreground">PDF ticket</span> has been emailed to you. You can also download it or share it on WhatsApp below.</span>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button onClick={downloadPdf} disabled={dl} className="rounded-full" data-testid="download-pdf-btn"><FilePdf className="mr-1.5" /> {dl ? "Preparing…" : "Download PDF ticket"}</Button>
+            <Button onClick={sendWhatsapp} variant="outline" className="rounded-full border-emerald-500/40 text-emerald-700" data-testid="send-whatsapp-btn"><WhatsappLogo className="mr-1.5" /> Send on WhatsApp</Button>
+          </div>
+        </div>
+      )}
 
       {/* tickets */}
       <div className="space-y-4">

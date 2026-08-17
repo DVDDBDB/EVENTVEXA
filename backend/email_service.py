@@ -87,9 +87,11 @@ def _assert_safe_email(subject: str, html: str) -> None:
                 raise ValueError(f"Anchor text {m.group(1)!r} != real link host {real!r} (G3)")
 
 
-async def send_email(*, to: str, subject: str, html: str) -> str | None:
+async def send_email(*, to: str, subject: str, html: str, attachments: list | None = None) -> str | None:
     _assert_safe_email(subject, html)
     payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
+    if attachments:
+        payload["attachments"] = attachments
     if EMAIL_REPLY_TO:
         payload["contact_email"] = EMAIL_REPLY_TO
     try:
@@ -127,3 +129,51 @@ async def send_generic_email(to: str, name: str, heading: str, lines: list):
     for ln in lines:
         body += f'<p>{escape(ln)}</p>'
     return await send_email(to=to, subject=f"{EMAIL_FROM_NAME}: {heading}", html=_wrap(body))
+
+
+def _btn(href: str, label: str) -> str:
+    return (f'<a href="{escape(href)}" style="display:inline-block;background:#E63946;color:#fff;'
+            f'text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px;'
+            f'font-family:Arial,sans-serif;font-size:14px">{escape(label)}</a>')
+
+
+async def send_ticket_email(*, to: str, name: str, booking: dict, tickets: list, app_url: str, pdf_bytes: bytes):
+    import base64
+    ev = escape(booking.get("event_title", "your event"))
+    occ = escape(booking.get("occurrence_label", ""))
+    count = booking.get("ticket_count", len(tickets))
+    paid = booking.get("paid")
+    paid_line = f". Total paid: ₹{booking.get('total', 0)}." if paid else "."
+    occ_part = f" ({occ})" if occ else ""
+    rows = (f'<tr><td style="padding:6px 0;color:#555">When</td><td style="text-align:right;font-weight:600">{escape(booking.get("show_date",""))} · {escape(booking.get("show_time","") or "TBA")}</td></tr>'
+            f'<tr><td style="padding:6px 0;color:#555">Where</td><td style="text-align:right;font-weight:600">{escape(booking.get("venue",""))}, {escape(booking.get("city",""))}</td></tr>'
+            f'<tr><td style="padding:6px 0;color:#555">Tickets</td><td style="text-align:right;font-weight:600">{count}</td></tr>')
+    inner = (f'<p>Hi {escape(name or "there")},</p>'
+             f'<h2 style="font-size:20px;margin:8px 0 6px">Your tickets are confirmed 🎟️</h2>'
+             f'<p style="margin:0 0 14px">Booking for <strong>{ev}</strong>{occ_part} is confirmed{paid_line}</p>'
+             f'<table role="presentation" width="100%" style="border:1px solid #eee;border-radius:8px;padding:10px 14px;margin:0 0 18px;font-family:Arial,sans-serif;font-size:14px">{rows}</table>'
+             f'<p style="margin:0 0 16px">Your branded e-ticket (with QR) is attached as a PDF. '
+             f'Show the QR at the entry gate.</p>')
+    if app_url:
+        first = tickets[0] if tickets else None
+        link = f"{app_url}/t/{first['share_token']}" if first else f"{app_url}/bookings/{booking.get('id','')}"
+        inner += f'<p style="margin:8px 0 4px">{_btn(link, "View / download your ticket")}</p>'
+    return await send_email(
+        to=to, subject=f"{EMAIL_FROM_NAME}: Your tickets for {booking.get('event_title','your event')}",
+        html=_wrap(inner),
+        attachments=[{"filename": f"Eventra-Ticket-{(booking.get('id') or 'ticket')[:12]}.pdf",
+                      "content": base64.b64encode(pdf_bytes).decode()}],
+    )
+
+
+async def send_reminder_email(*, to: str, name: str, event_title: str, when: str, heading: str, app_link: str, kind: str):
+    verb = "Your event is tomorrow" if kind == "ticket" else "Your RSVP is for tomorrow"
+    inner = (f'<p>Hi {escape(name or "there")},</p>'
+             f'<h2 style="font-size:20px;margin:8px 0 6px">{escape(heading)}</h2>'
+             f'<p style="margin:0 0 10px">This is a friendly reminder that <strong>{escape(event_title)}</strong> is happening tomorrow.</p>'
+             f'<p style="margin:0 0 16px;color:#555">{escape(when)}</p>')
+    if app_link:
+        label = "View your ticket" if kind == "ticket" else "View your invitation"
+        inner += f'<p style="margin:8px 0 4px">{_btn(app_link, label)}</p>'
+    inner += '<p style="margin-top:14px;color:#555">See you there!</p>'
+    return await send_email(to=to, subject=f"{EMAIL_FROM_NAME}: {event_title} is tomorrow", html=_wrap(inner))

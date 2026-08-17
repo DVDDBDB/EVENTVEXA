@@ -39,9 +39,21 @@ Backend (14/14 pytest passed) + Frontend (compiles clean; 53/53 API contract che
 - **Support**: "New Ticket" → "New Support Ticket".
 - New backend routes (already tested): routes_coupons, routes_guests, routes_social; mobile signup in routes_auth.
 
+## Ticket Delivery & Day-Before Reminders — Implemented (2026-08-17)
+Verified end-to-end (PDF, email w/ attachment, WhatsApp, cron reminders + idempotency).
+- **Branded PDF e-ticket** (`pdf_service.py`, reportlab): one page per ticket — dark/red header, event details, QR, code, access checkpoints, terms.
+- **Auto delivery on booking** (`delivery_service.py`, FastAPI BackgroundTasks): builds PDF → emails it (Resend, PDF attached + "View/download" link) → WhatsApp notify → stores `delivery` + `whatsapp_link` on the booking. Runs off the request path.
+- **Email** via managed Resend (`send_ticket_email`, `send_reminder_email`); attachments confirmed working (202 + id). Note: Resend returns 422 for non-existent demo domains (example.com / eventra.example) — real addresses deliver fine.
+- **WhatsApp** (`whatsapp_service.py`): real via Twilio when `TWILIO_ACCOUNT_SID/AUTH_TOKEN/WHATSAPP_FROM` set, else **simulated + logged** with a tappable `wa.me` share link surfaced in Booking Detail.
+- **PDF download** endpoint `GET /api/bookings/{id}/ticket.pdf` (auth + ownership).
+- **Day-before reminders**: platform cron `.emergent/crons.yml` → `POST /api/cron/reminders` daily **10:00 IST** (`routes_cron.py`). Auth via `WEBHOOK_CRON_SECRET`, ACKs 2xx + backgrounds work, idempotent by `X-Webhook-Id` + per-record `reminded_on`. Reminds **paid ticket holders + RSVP/invite guests who said Attending/Confirmed** for events happening tomorrow, via email + WhatsApp.
+- **Booking Detail UI**: "Download PDF ticket" (blob) + "Send on WhatsApp" + emailed-confirmation note.
+- **Deploy note**: `APP_BASE_URL` (backend/.env) must point to the deployed app URL so email/reminder links resolve; currently set to the preview URL.
+
 ## MOCKED / SIMULATED (highlight)
 - Payments: simulated success (Razorpay-ready abstraction). No real charge.
-- SMS/WhatsApp: simulated + logged; OTP also returned as dev_otp.
+- WhatsApp: **simulated + logged** unless Twilio creds are provided (Twilio-ready). Ticket/reminder wa.me share links are real & tappable.
+- SMS/OTP: simulated + logged; OTP also returned as dev_otp.
 - GST/PAN/Bank verification: simulated (marked verified) in KYC submit.
 - Real: Google Auth (Emergent), Email (Resend), Gemini AI (Emergent key).
 

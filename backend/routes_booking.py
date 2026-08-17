@@ -3,12 +3,14 @@ import base64
 import secrets
 import qrcode
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi.responses import Response
 from pydantic import BaseModel
 from typing import List, Optional
 
 from core import (db, gen_id, now_iso, get_current_user, require_roles, get_config, notify, clean, audit_log)
-from email_service import send_generic_email
+from delivery_service import deliver_tickets
+from pdf_service import build_ticket_pdf
 from event_utils import find_occ, find_cat, occ_paid, cats, public_event
 from routes_coupons import validate_coupon, record_redemption
 
@@ -139,7 +141,7 @@ async def quote(body: QuoteBody, user=Depends(require_roles("customer"))):
 
 
 @router.post("/bookings")
-async def create_booking(body: BookBody, user=Depends(require_roles("customer"))):
+async def create_booking(body: BookBody, background: BackgroundTasks, user=Depends(require_roles("customer"))):
     cfg = await get_config()
     event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
     if not event or event["status"] != "published":
@@ -249,13 +251,10 @@ async def create_booking(body: BookBody, user=Depends(require_roles("customer"))
                "ticket_count": len(tickets), "earned_points": q["earn_points"], "created_at": now_iso()}
     await db.bookings.insert_one(dict(booking))
     await audit_log(user["id"], "booking.created", "booking", booking_id, {"total": q["total"], "mode": mode})
-    await notify(user["id"], "whatsapp", "booking", "Booking confirmed",
+    await notify(user["id"], "inapp", "booking", "Booking confirmed",
                  f"Your booking for {event['title']} ({occ_label}) is confirmed. {len(tickets)} ticket(s).")
-    paid_line = f"Total paid: ₹{q['total']}." if q["paid"] else "This is a complimentary / RSVP entry — no payment required."
-    await send_generic_email(user["email"], user.get("name"), "Your tickets are confirmed",
-                             [f"Booking for {event['title']} ({occ_label}) is confirmed.",
-                              f"Tickets: {len(tickets)}. {paid_line}",
-                              "Show your QR ticket at the venue gate."])
+    # Generate branded PDF ticket, email it (Resend) + WhatsApp notify — off the request path.
+    background.add_task(deliver_tickets, booking_id)
     booking["tickets"] = clean(tickets)
     booking["invoice"] = clean(invoice) if invoice else None
     return booking
@@ -275,6 +274,18 @@ async def my_bookings(status: Optional[str] = None, user=Depends(get_current_use
     if status:
         bookings = [b for b in bookings if b["group"] == status]
     return {"bookings": bookings}
+
+
+@router.get("/bookings/{booking_id}/ticket.pdf")
+async def booking_ticket_pdf(booking_id: str, user=Depends(get_current_user)):
+    b = await db.bookings.find_one({"id": booking_id, "user_id": user["id"]}, {"_id": 0})
+    if not b:
+        raise HTTPException(404, "Booking not found")
+    tickets = await db.tickets.find({"booking_id": booking_id}, {"_id": 0}).to_list(50)
+    pdf = build_ticket_pdf(b, tickets)
+    fn = f"Eventra-Ticket-{(b.get('event_title') or 'event')[:24]}.pdf".replace(" ", "_")
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{fn}"'})
 
 
 @router.get("/bookings/{booking_id}")
