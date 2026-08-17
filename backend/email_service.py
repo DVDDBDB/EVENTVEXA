@@ -158,6 +158,9 @@ async def send_ticket_email(*, to: str, name: str, booking: dict, tickets: list,
         first = tickets[0] if tickets else None
         link = f"{app_url}/t/{first['share_token']}" if first else f"{app_url}/bookings/{booking.get('id','')}"
         inner += f'<p style="margin:8px 0 4px">{_btn(link, "View / download your ticket")}</p>'
+    map_link = ((tickets[0] or {}).get("map_link") if tickets else None) or booking.get("map_link")
+    if map_link:
+        inner += f'<p style="margin:8px 0 4px">{_btn(map_link, "Get directions (Google Maps)")}</p>'
     return await send_email(
         to=to, subject=f"{EMAIL_FROM_NAME}: Your tickets for {booking.get('event_title','your event')}",
         html=_wrap(inner),

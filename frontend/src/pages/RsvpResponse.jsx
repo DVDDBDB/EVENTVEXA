@@ -8,7 +8,7 @@ import { Label } from "../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Switch } from "../components/ui/switch";
 import { toast } from "sonner";
-import api, { apiErr } from "../lib/api";
+import api, { apiErr, API } from "../lib/api";
 
 function fmtDate(d) {
   if (!d) return "TBA";
@@ -39,6 +39,7 @@ export default function RsvpResponse() {
       (r.data.questions || []).forEach((qn) => { if (qn.id === "party_size") q[qn.id] = 1; else if (qn.type === "boolean") q[qn.id] = false; else q[qn.id] = ""; });
       setAnswers(q);
       if (r.data.guest?.response) { setStatus(r.data.guest.response.status); setAnswers((a) => ({ ...a, ...(r.data.guest.response.custom_answers || {}) })); }
+      if (r.data.ticket) setDone({ ticket: r.data.ticket, message: "You're all set — here's your entry pass." });
     }).catch((e) => setErr(apiErr(e))).finally(() => setLoading(false));
   }, [token]);
 
@@ -84,10 +85,27 @@ export default function RsvpResponse() {
             <div className="mt-6 rounded-xl bg-emerald-50 border border-emerald-200 p-5 text-center" data-testid="rsvp-done">
               <CheckCircle size={40} weight="fill" className="text-emerald-600 mx-auto" />
               <p className="font-heading text-lg font-semibold mt-2">{done.message}</p>
+              {done.ticket && (
+                <div className="mt-4 rounded-xl bg-white border border-border p-4" data-testid="rsvp-ticket">
+                  <div className="text-xs uppercase tracking-widest text-primary font-bold">{done.ticket.category || "Entry Pass"}</div>
+                  <img src={done.ticket.qr} alt="QR pass" className="w-44 h-44 mx-auto mt-2" />
+                  <div className="font-mono text-sm mt-1">{done.ticket.code}</div>
+                  <Button variant="outline" className="rounded-full mt-3" data-testid="download-pass"
+                    onClick={() => window.open(`${API}/rsvp/${token}/ticket.pdf`, "_blank")}>
+                    <Ticket className="mr-1.5" /> Download / print pass
+                  </Button>
+                  {done.ticket.map_link && (
+                    <a href={done.ticket.map_link} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1 mt-3 text-sm text-primary font-semibold">
+                      <MapPin size={14} /> Get directions
+                    </a>
+                  )}
+                  <p className="text-xs text-muted-foreground mt-2">Show this QR at the entry gate.</p>
+                </div>
+              )}
               {done.allow_ticket && done.invite_token && (
                 <Button className="rounded-full mt-4" data-testid="rsvp-claim-ticket"
                   onClick={() => navigate(`/events/${done.event_id}?invite=${done.invite_token}`)}>
-                  <Ticket weight="fill" className="mr-1.5" /> Get your ticket
+                  <Ticket weight="fill" className="mr-1.5" /> Complete payment to get your ticket
                 </Button>
               )}
             </div>

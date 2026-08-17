@@ -155,7 +155,7 @@ export default function AccessControl() {
                         <Button size="sm" onClick={() => actApproval(r.id, "approve")} className="rounded-full h-8" data-testid={`approve-${r.id}`}>Approve</Button>
                         <Button size="sm" variant="outline" onClick={() => actApproval(r.id, "reject")} className="rounded-full h-8">Reject</Button>
                       </div>
-                    ) : <StatusBadge status={r.status === "booked" ? "confirmed" : r.status === "approved" ? "approved" : "rejected"} />}
+                    ) : <StatusBadge status={(r.status === "booked" || r.status === "paid") ? "confirmed" : r.status === "approved" ? "approved" : "rejected"} />}
                   </div>
                 ))}
               </div>

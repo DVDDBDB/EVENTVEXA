@@ -6,8 +6,10 @@ from core import (db, gen_id, gen_pin, gen_code, now_iso, require_roles, get_con
 from event_utils import event_capacity, event_sold, event_cities, occs
 from routes_checkin import perform_scan
 from datetime import datetime, timedelta, timezone
+import os
 
 router = APIRouter()
+APP_BASE_URL = os.environ.get("APP_BASE_URL", "").rstrip("/")
 
 
 # ---------------- KYC ----------------
@@ -171,6 +173,7 @@ def _norm_event(data, organizer_id, existing=None):
             "id": oid, "label": (o.get("label") or "").strip(), "date": o.get("date"),
             "time": o.get("time", "19:00"), "venue": o.get("venue"), "address": o.get("address"),
             "city": o.get("city"), "status": o.get("status", "scheduled"),
+            "map_link": (o.get("map_link") or "").strip() or None,
             "mode": o.get("mode", "public"), "requires_payment": bool(o.get("requires_payment", True)),
             "is_free": bool(o.get("is_free", False)), "on_sale": bool(o.get("on_sale", True)), "ticket_categories": ocats})
 
@@ -432,10 +435,15 @@ async def approve_request(rid: str, user=Depends(require_roles("organizer"))):
     if not r:
         raise HTTPException(404, "Request not found")
     exp = (datetime.now(timezone.utc) + timedelta(hours=48)).isoformat()
-    await db.approval_requests.update_one({"id": rid}, {"$set": {"status": "approved", "expires_at": exp, "updated_at": now_iso()}})
-    await notify(r["user_id"], "email", "approval", "You're approved!",
-                 f"Your request to attend {r['event_title']} was approved. Open the event to get your ticket.")
-    return {"message": "Request approved.", "status": "approved"}
+    await db.approval_requests.update_one({"id": rid}, {"$set": {"status": "approved", "payment_status": "pending",
+                                                                 "expires_at": exp, "updated_at": now_iso()}})
+    pay_link = f"{APP_BASE_URL}/events/{r['event_id']}" if APP_BASE_URL else ""
+    await notify(r["user_id"], "email", "approval", "You're approved — complete your payment",
+                 f"Great news! Your request to attend {r['event_title']} was approved. "
+                 f"Complete your payment within 48 hours to confirm your ticket." + (f" Pay here: {pay_link}" if pay_link else ""))
+    await notify(r["user_id"], "inapp", "approval", "Approved — pay to confirm",
+                 f"You're approved for {r['event_title']}. Complete payment to get your ticket.")
+    return {"message": "Request approved. The customer has been asked to complete payment.", "status": "approved"}
 
 
 @router.post("/organizer/approvals/{rid}/reject")
@@ -518,6 +526,31 @@ async def compute_analytics(user, event_id=None):
             cat_perf.setdefault(li["name"], {"qty": 0, "revenue": 0})
             cat_perf[li["name"]]["qty"] += li["qty"]
             cat_perf[li["name"]]["revenue"] += li["line_total"]
+    gated = None
+    if event_id and events:
+        ev0 = events[0]
+        guests = await db.guests.find({"event_id": event_id}, {"_id": 0}).to_list(5000)
+        approvals = await db.approval_requests.find({"event_id": event_id}, {"_id": 0}).to_list(2000)
+        guest_ticket_count = await db.tickets.count_documents({"event_id": event_id, "source": "guest"})
+        resp_counts, expected = {}, 0
+        for g in guests:
+            r = g.get("response")
+            if not r:
+                continue
+            st = r.get("status")
+            resp_counts[st] = resp_counts.get(st, 0) + 1
+            if st in ("attending", "confirmed"):
+                expected += int((r.get("custom_answers") or {}).get("party_size", 1) or 1)
+        appr_counts = {}
+        for a in approvals:
+            appr_counts[a.get("status")] = appr_counts.get(a.get("status"), 0) + 1
+        gated = {"mode": (ev0.get("occurrences") or [{}])[0].get("mode"),
+                 "invited": len(guests), "responded": sum(1 for g in guests if g.get("response")),
+                 "no_response": sum(1 for g in guests if not g.get("response")),
+                 "response_counts": resp_counts, "expected_attendance": expected,
+                 "guest_tickets": guest_ticket_count, "approvals": appr_counts,
+                 "pending_approvals": appr_counts.get("pending", 0),
+                 "approved": appr_counts.get("approved", 0), "paid": appr_counts.get("paid", 0)}
     return {
         "events": len(events), "revenue": round(revenue, 2), "tickets_sold": tickets_sold,
         "capacity": capacity, "sold": sold, "capacity_pct": round(sold / capacity * 100, 1) if capacity else 0,
@@ -525,6 +558,7 @@ async def compute_analytics(user, event_id=None):
         "category_performance": [{"name": k, **v} for k, v in cat_perf.items()],
         "event_summaries": [{"id": e["id"], "title": e["title"], "status": e["status"],
                              "sold": event_sold(e), "capacity": event_capacity(e)} for e in events],
+        "gated": gated,
     }
 
 

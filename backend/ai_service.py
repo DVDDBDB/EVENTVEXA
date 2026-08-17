@@ -305,3 +305,42 @@ async def organizer_command(command, genres, cities, session_id):
               'before payment" => mode "approval" (public, requires_payment true). Normal public sale => mode "public".')
     data = await _json_complete(session_id, system, prompt)
     return data or {"action": "unknown", "note": "Sorry, I couldn't understand that command."}
+
+
+# ---------------- AI guest / attendee management ----------------
+async def parse_guest_list(text, session_id):
+    system = "You extract a clean, structured guest list from messy pasted text. Output strict JSON only."
+    prompt = (f'Extract guests from this text:\n"""{text}"""\n\n'
+              'Return JSON {"guests":[{"name":..,"email": email or null,"mobile": phone or null}]}. '
+              'Rules: split combined lines; Title-Case names; detect emails and phone numbers '
+              '(keep leading country code like +91 if present, strip spaces/dashes in numbers); '
+              'ignore header words like "name"/"email"; skip any line without a real person name.')
+    data = await _json_complete(session_id, system, prompt)
+    guests = (data or {}).get("guests") if isinstance(data, dict) else data
+    return guests if isinstance(guests, list) else []
+
+
+async def attendee_summary(title, mode, guests, session_id):
+    system = ("You summarize an event's guest/RSVP responses for the organizer. Use ONLY the provided data, never "
+              "invent people or numbers. Be concise and practical. Output strict JSON only.")
+    prompt = (f'Event: "{title}" (mode {mode}). Guests JSON: {json.dumps(guests)}.\n'
+              'Return JSON {"summary": a 2-3 sentence overview, '
+              '"headcount": integer total people expected (for guests marked attending/confirmed, sum their '
+              'party_size answer if present else count 1), '
+              '"highlights": [3-5 short bullet strings about party sizes, meal/dietary or other custom answers], '
+              '"follow_ups": [2-4 short action suggestions, e.g. who to remind that has not responded]}.')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"summary": "No summary available yet.", "headcount": 0, "highlights": [], "follow_ups": []}
+
+
+async def find_duplicate_guests(guests, session_id):
+    system = ("You detect likely DUPLICATE guests (the same real person entered more than once) using fuzzy matching "
+              "on name, email and phone. Output strict JSON only.")
+    prompt = (f'Guests JSON (each has id,name,email,mobile): {json.dumps(guests)}.\n'
+              'Return JSON {"duplicates":[{"ids":[the guest ids in the group],"reason": short why}], '
+              '"note": one-line summary}. Only include groups you are fairly confident are the same person. '
+              'If none, return an empty duplicates list.')
+    data = await _json_complete(session_id, system, prompt)
+    if not data or "duplicates" not in data:
+        return {"duplicates": [], "note": "No likely duplicates detected."}
+    return data

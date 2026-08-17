@@ -23,7 +23,7 @@ const PRESETS = [
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 10);
 const newCat = (cpIds) => ({ id: uid("cat_"), name: "", type: "Regular", price: 0, quantity: 100, per_user_limit: 6, per_txn_limit: 6, low_stock_threshold: 15, waitlist_enabled: false, checkpoint_ids: [...cpIds] });
-const newOcc = (cpIds) => ({ id: uid("occ_"), city: "", venue: "", date: "", time: "19:00", mode: "public", requires_payment: true, is_free: false, ticket_categories: [newCat(cpIds)] });
+const newOcc = (cpIds) => ({ id: uid("occ_"), city: "", venue: "", map_link: "", date: "", time: "19:00", mode: "public", requires_payment: true, is_free: false, ticket_categories: [newCat(cpIds)] });
 const blank = () => {
   const cp = { id: uid("cp_"), name: "Entry" };
   return { title: "", description: "", banner: "", genre: "", age_restriction: "All ages", terms: "",
@@ -181,6 +181,7 @@ export default function EventEditor() {
                     <SelectContent>{cities.map((c) => <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>)}</SelectContent></Select>
                 </div>
                 <div><Label className="mb-1 block text-xs">Venue</Label><Input value={o.venue || ""} onChange={(e) => setOcc(oi, { venue: e.target.value })} data-testid={`occ-venue-${oi}`} /></div>
+                <div className="sm:col-span-2"><Label className="mb-1 block text-xs">Google Maps link (optional)</Label><Input value={o.map_link || ""} onChange={(e) => setOcc(oi, { map_link: e.target.value })} placeholder="Paste a Google Maps link — or leave blank to auto-generate from venue & city" data-testid={`occ-map-${oi}`} /></div>
                 <div><Label className="mb-1 block text-xs">Date</Label><Input type="date" value={o.date || ""} onChange={(e) => setOcc(oi, { date: e.target.value })} data-testid={`occ-date-${oi}`} /></div>
                 <div><Label className="mb-1 block text-xs">Time</Label><Input type="time" value={o.time || ""} onChange={(e) => setOcc(oi, { time: e.target.value })} /></div>
                 <div><Label className="mb-1 block text-xs">Mode</Label>

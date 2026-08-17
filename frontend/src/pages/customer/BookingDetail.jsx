@@ -71,6 +71,9 @@ export default function BookingDetail() {
           <div className="mt-3 flex flex-wrap gap-2">
             <Button onClick={downloadPdf} disabled={dl} className="rounded-full" data-testid="download-pdf-btn"><FilePdf className="mr-1.5" /> {dl ? "Preparing…" : "Download PDF ticket"}</Button>
             <Button onClick={sendWhatsapp} variant="outline" className="rounded-full border-emerald-500/40 text-emerald-700" data-testid="send-whatsapp-btn"><WhatsappLogo className="mr-1.5" /> Send on WhatsApp</Button>
+            {(b.tickets || []).some((t) => t.map_link) && (
+              <Button onClick={() => window.open((b.tickets.find((t) => t.map_link) || {}).map_link, "_blank")} variant="outline" className="rounded-full" data-testid="directions-btn"><MapPin className="mr-1.5" /> Get directions</Button>
+            )}
           </div>
         </div>
       )}

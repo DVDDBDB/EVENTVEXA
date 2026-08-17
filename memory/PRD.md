@@ -50,6 +50,16 @@ Verified end-to-end (PDF, email w/ attachment, WhatsApp, cron reminders + idempo
 - **Booking Detail UI**: "Download PDF ticket" (blob) + "Send on WhatsApp" + emailed-confirmation note.
 - **Deploy note**: `APP_BASE_URL` (backend/.env) must point to the deployed app URL so email/reminder links resolve; currently set to the preview URL.
 
+## Gated Events Upgrade + AI Guest Mgmt + Maps — Implemented (2026-08-17)
+Backend fully verified (verify_guest_flow 15/15, verify_modes 9/9). AI confirmed live.
+- **RSVP = free**: attendees who respond *Attending* auto-get a **complimentary QR pass** (`guest_tickets.py`), emailed as branded PDF + WhatsApp; shown on their RSVP page with download/print. Organizer sees attendee names + **total headcount** and per-guest **Resend / Download-Print / WhatsApp-share**. Public `GET /rsvp/{token}/ticket.pdf`; organizer `POST /organizer/guests/{gid}/resend-ticket`.
+- **Invite-only = paid**: confirm → payment link (checkout via invite token) → ticket after payment. Organizer list shows confirmed/awaiting-payment.
+- **Approval lifecycle**: request → organizer notified → **Approve** sends customer email + in-app "Complete payment" link → on payment the request flips to **paid/ticketed** (linked booking_id). New **Requests tab** in Guests page shows Pending → Approved (payment pending) → Paid. (Note: booking now sets approval status `paid` instead of `booked`.)
+- **Per-event analytics**: Analytics page has an **event selector**; `compute_analytics(event_id)` returns a **gated funnel** (invited→responded→expected + passes issued, or approval funnel). Guests page tabs/statuses are **mode-aware** (only RSVP options for RSVP events, only invite options for invite-only, Requests for approval).
+- **AI guest management**: `parse_guest_list` (smart paste import), `attendee_summary` (headcount + highlights + follow-ups), `find_duplicate_guests` (fuzzy). Endpoints under `/organizer/events/{id}/...`.
+- **Google Maps (no API key)**: per-occurrence `map_link` in Event Editor (auto-derived from venue+city if blank), embedded map + "Open in Google Maps" on Event Detail, "Get directions" on tickets/PDF/email and Booking Detail.
+- **AI fix**: raised frontend axios timeout 20s → **60s** (LLM calls took 8-14s and were tripping the old 20s limit — this was the "AI not working in preview" cause; AI itself is healthy on `gemini-3-flash-preview`).
+
 ## MOCKED / SIMULATED (highlight)
 - Payments: simulated success (Razorpay-ready abstraction). No real charge.
 - WhatsApp: **simulated + logged** unless Twilio creds are provided (Twilio-ready). Ticket/reminder wa.me share links are real & tappable.

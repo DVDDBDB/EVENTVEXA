@@ -11,7 +11,7 @@ from typing import List, Optional
 from core import (db, gen_id, now_iso, get_current_user, require_roles, get_config, notify, clean, audit_log)
 from delivery_service import deliver_tickets
 from pdf_service import build_ticket_pdf
-from event_utils import find_occ, find_cat, occ_paid, cats, public_event
+from event_utils import find_occ, find_cat, occ_paid, cats, public_event, maps_link
 from routes_coupons import validate_coupon, record_redemption
 
 router = APIRouter()
@@ -198,7 +198,7 @@ async def create_booking(body: BookBody, background: BackgroundTasks, user=Depen
                 "id": gen_id("tkt_"), "booking_id": booking_id, "user_id": user["id"],
                 "event_id": event["id"], "event_title": event["title"],
                 "occurrence_id": occ["id"], "occurrence_label": occ_label,
-                "venue": occ.get("venue"), "city": occ.get("city"),
+                "venue": occ.get("venue"), "city": occ.get("city"), "map_link": maps_link(occ),
                 "show_date": occ.get("date"), "show_time": occ.get("time"),
                 "category": li["name"], "category_id": li["category_id"], "code": code,
                 "qr": make_qr(payload), "status": "valid", "checked_in": False,
@@ -236,7 +236,9 @@ async def create_booking(body: BookBody, background: BackgroundTasks, user=Depen
     if guest:
         await db.guests.update_one({"id": guest["id"]}, {"$set": {"response": {"status": "confirmed", "custom_answers": {}, "responded_at": now_iso()}, "invite_status": "responded", "updated_at": now_iso()}})
     if approval:
-        await db.approval_requests.update_one({"id": approval["id"]}, {"$set": {"status": "booked", "updated_at": now_iso()}})
+        await db.approval_requests.update_one({"id": approval["id"]}, {"$set": {
+            "status": "paid", "payment_status": "paid", "booking_id": booking_id,
+            "ticketed": True, "updated_at": now_iso()}})
 
     booking = {"id": booking_id, "user_id": user["id"], "event_id": event["id"], "event_title": event["title"],
                "event_banner": event.get("banner"), "occurrence_id": occ["id"], "occurrence_label": occ_label,

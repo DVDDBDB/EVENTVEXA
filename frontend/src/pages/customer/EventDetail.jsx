@@ -287,6 +287,21 @@ export default function EventDetail() {
                   <h3 className="font-heading text-xl font-semibold mb-2">About</h3>
                   <p className="text-foreground/80 leading-relaxed">{event.description}</p>
                 </div>
+                {occ && (occ.venue || occ.city) && (
+                  <div data-testid="event-map">
+                    <h3 className="font-heading text-xl font-semibold mb-2">Getting there</h3>
+                    <p className="text-sm text-muted-foreground mb-3">{occ.venue}{occ.venue && occ.city ? ", " : ""}{occ.city}</p>
+                    <div className="rounded-xl overflow-hidden border border-border">
+                      <iframe title="Venue map" width="100%" height="240" loading="lazy" style={{ border: 0 }}
+                        src={`https://www.google.com/maps?q=${encodeURIComponent(`${occ.venue || ""}, ${occ.city || ""}`)}&output=embed`} />
+                    </div>
+                    <a href={occ.map_link || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${occ.venue || ""}, ${occ.city || ""}`)}`}
+                      target="_blank" rel="noreferrer" data-testid="open-maps-btn"
+                      className="inline-flex items-center gap-1.5 mt-3 text-sm font-semibold text-primary hover:underline">
+                      <MapPin size={15} /> Open in Google Maps
+                    </a>
+                  </div>
+                )}
                 {event.checkpoints?.length > 1 && (
                   <div>
                     <h3 className="font-heading text-xl font-semibold mb-2 flex items-center gap-2"><ShieldCheck size={20} className="text-primary" /> Access checkpoints</h3>

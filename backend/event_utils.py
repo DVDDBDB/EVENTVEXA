@@ -9,6 +9,19 @@ each ticket category grants access to a set of checkpoint ids.
 PUBLIC_MODES = ("public", "approval")  # visible in discovery
 PRIVATE_MODES = ("rsvp", "invite_only")  # hidden guest-list events
 
+from urllib.parse import quote_plus
+
+
+def maps_link(occ):
+    """Google Maps link for an occurrence (no API key needed). Uses a custom
+    map_link if the organizer set one, else derives from venue + city."""
+    if not occ:
+        return None
+    if occ.get("map_link"):
+        return occ["map_link"]
+    q = ", ".join([x for x in [occ.get("venue"), occ.get("city")] if x])
+    return f"https://www.google.com/maps/search/?api=1&query={quote_plus(q)}" if q else None
+
 
 def occs(e):
     return e.get("occurrences") or []

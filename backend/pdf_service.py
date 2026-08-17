@@ -88,6 +88,14 @@ def _draw_ticket(c, booking, t, idx, total):
     c.setFont("Helvetica", 10)
     c.drawCentredString(W / 2, qy - 52, "Show this QR code at the entry gate")
 
+    # directions (clickable Google Maps link, no API key)
+    ml = t.get("map_link") or booking.get("map_link")
+    if ml:
+        c.setFillColorRGB(*RED)
+        c.setFont("Helvetica-Bold", 10)
+        c.drawCentredString(W / 2, qy - 70, "Get directions on Google Maps")
+        c.linkURL(ml, (W / 2 - 130, qy - 76, W / 2 + 130, qy - 60), relative=0)
+
     # access checkpoints
     access = t.get("access_checkpoints") or []
     if access:

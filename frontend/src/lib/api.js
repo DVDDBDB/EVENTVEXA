@@ -3,7 +3,7 @@ import axios from "axios";
 export const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 export const TOKEN_KEY = "eventra_token";
 
-const api = axios.create({ baseURL: API, timeout: 20000 });
+const api = axios.create({ baseURL: API, timeout: 60000 });
 
 api.interceptors.request.use((cfg) => {
   const t = localStorage.getItem(TOKEN_KEY);
