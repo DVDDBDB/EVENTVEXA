@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 from core import db, gen_id, gen_pin, gen_code, now_iso, hash_password, verify_password, logger
 
-SEED_VERSION = "phase3-v2"
+SEED_VERSION = "phase4-v1"
 
 
 def img(photo_id):
@@ -67,7 +67,8 @@ async def run_seed():
     if not marker or marker.get("value") != SEED_VERSION:
         for coll in ("events", "bookings", "tickets", "invoices", "waitlists", "invites",
                      "approval_requests", "checkers", "service_orders", "ai_sessions",
-                     "guests", "reviews", "likes", "wishlists", "event_coupons", "coupon_redemptions"):
+                     "guests", "reviews", "likes", "wishlists", "event_coupons", "coupon_redemptions",
+                     "wallet_transactions", "wa_templates"):
             await db[coll].delete_many({})
         await db.config.update_one({"key": "seed_version"}, {"$set": {"value": SEED_VERSION}}, upsert=True)
         logger.info(f"Seed reset for {SEED_VERSION}")
@@ -176,13 +177,14 @@ async def run_seed():
             "id": org_id, "email": "organizer@eventra.example", "password_hash": hash_password("Organizer@123"),
             "role": "organizer", "name": "Rangmanch Productions", "first_name": "Rangmanch", "last_name": "Productions",
             "mobile": "+919800000002", "email_verified": True, "mobile_verified": True, "google_linked": False,
-            "status": "active", "rewards_balance": 0, "created_at": now_iso(), "updated_at": now_iso()})
+            "status": "active", "rewards_balance": 0, "wallet_balance": 500.0, "created_at": now_iso(), "updated_at": now_iso()})
         await db.organizer_profiles.insert_one({
             "id": gen_id(), "user_id": org_id, "status": "approved", "company_name": "Rangmanch Productions Pvt Ltd",
             "business_type": "Private Limited", "registered_address": "Navrangpura, Ahmedabad, Gujarat",
             "contact_email": "organizer@eventra.example", "contact_phone": "+919800000002",
             "gst_number": "24AAACR1234A1Z5", "pan_number": "AAACR1234A", "authorized_signatory": "R. Mehta",
-            "gst_verified": True, "pan_verified": True, "business_verified": True,
+            "gst_verified": True, "pan_verified": True, "business_verified": True, "mobile_verified": True,
+            "mobile": "+919800000002",
             "verification_note": "Verified (seed)", "created_at": now_iso(), "updated_at": now_iso()})
         await db.agreements_signed.insert_one({"id": gen_id(), "user_id": org_id, "version": "1.0",
                                                "signature": "R. Mehta", "accepted": True, "signed_at": now_iso(),
@@ -193,6 +195,13 @@ async def run_seed():
                                              "updated_at": now_iso()})
     else:
         org_id = org["id"]
+
+    # ensure Phase-4 fields on the demo organizer
+    org_doc = await db.users.find_one({"id": org_id}, {"_id": 0})
+    if org_doc.get("wallet_balance") is None:
+        await db.users.update_one({"id": org_id}, {"$set": {"wallet_balance": 500.0}})
+    await db.organizer_profiles.update_one({"user_id": org_id},
+                                           {"$set": {"mobile_verified": True, "mobile": "+919800000002"}})
 
     # ---- events (seed if empty) ----
     if await db.events.count_documents({}) == 0:
@@ -249,6 +258,7 @@ async def _seed_events(org_id):
             "refund_policy": "Full refund up to 48 hours before the event.",
             "cancellation_policy": "Cancellations allowed up to 24 hours before the event.",
             "checkpoints": cps, "occurrences": occurrences, "is_featured": featured, "status": "published",
+            "moderation_status": "approved",
             "promo_copy": "Book now — limited seats!", "seo": {"title": title, "description": desc[:150]},
             "checkin_code": gen_code(6), "checkin_pin": gen_pin(4),
             "created_at": now_iso(), "updated_at": now_iso(), "published_at": now_iso()}
@@ -362,6 +372,7 @@ async def _seed_phase3(org_id, docs):
         "invitation_template": {"subject": "You're invited to Aarav's 30th!",
                                 "message": "Hi {name}, you're invited to Aarav's 30th Birthday Bash on " + d(8) + " at The Grand Ballroom. Please RSVP!"},
         "is_featured": False, "status": "published", "promo_copy": "", "seo": {},
+        "moderation_status": "approved",
         "checkin_code": gen_code(6), "checkin_pin": gen_pin(4), "rating_avg": 0, "rating_count": 0,
         "created_at": now_iso(), "updated_at": now_iso(), "published_at": now_iso()}
     await db.events.insert_one(dict(bday))
@@ -421,6 +432,7 @@ async def _seed_phase3(org_id, docs):
                          "requires_payment": True, "is_free": False, "on_sale": False,
                          "ticket_categories": [_cat("General", "Regular", 1999, 5000, 0, [], 6, 6, 100, True)]}],
         "rsvp_questions": [], "invitation_template": {}, "is_featured": True, "status": "published",
+        "moderation_status": "approved",
         "promo_copy": "Coming soon!", "seo": {}, "checkin_code": gen_code(6), "checkin_pin": gen_pin(4),
         "rating_avg": 0, "rating_count": 0, "created_at": now_iso(), "updated_at": now_iso(), "published_at": now_iso()}
     soon["occurrences"][0]["ticket_categories"][0]["checkpoint_ids"] = [soon["checkpoints"][0]["id"]]

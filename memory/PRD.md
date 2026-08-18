@@ -60,12 +60,38 @@ Backend fully verified (verify_guest_flow 15/15, verify_modes 9/9). AI confirmed
 - **Google Maps (no API key)**: per-occurrence `map_link` in Event Editor (auto-derived from venue+city if blank), embedded map + "Open in Google Maps" on Event Detail, "Get directions" on tickets/PDF/email and Booking Detail.
 - **AI fix**: raised frontend axios timeout 20s → **60s** (LLM calls took 8-14s and were tripping the old 20s limit — this was the "AI not working in preview" cause; AI itself is healthy on `gemini-3-flash-preview`).
 
+## Phase 4 — Organizer Monetization & Workflows — Implemented (2026-06)
+Backend fully verified: 33/33 pytest passed (`/app/backend/tests/backend_test_phase4.py`), 0 defects. Frontend compiles clean; Playwright UI automation remains blocked by preview edge bot-detection on XHR (verified via server-side tests). AI live on gemini-3-flash-preview via Emergent key.
+- **Unified Services Wallet** (`wallet_service.py`, `routes_wallet.py`): balance on `users.wallet_balance`, ledger in `wallet_transactions`. Razorpay recharge (`/organizer/wallet/recharge/order` + `/verify`, reuses `payments.py`) with simulated fallback. Organizer UI `Wallet.jsx` (balance card, quick-recharge chips, per-action pricing, transaction ledger).
+- **Per-action charging**: `wallet_service.charge(unit_key, units, enforce)` deducts admin-editable `service_pricing` (WhatsApp ₹0.50/msg, QR ₹2/pass, Marketing ₹500). Enforced (402 block) on WhatsApp invitation send + resend-ticket; best-effort (non-blocking) on complimentary QR pass generation so public RSVP never breaks.
+- **Editable WhatsApp templates** (`wa_templates` collection): booking/invite/reminder with dynamic `{variables}`; every save AI-moderated for spam/policy (blocks with reason). UI = Wallet page "WhatsApp Templates" tab.
+- **Organizer onboarding upgrade** (`routes_organizer.py`): mandatory +91 mobile OTP (`/onboarding/mobile/request|verify`, reuses verified OTP infra), PAN (regex) + GST (15-char GSTIN) format validation on KYC submit, AI-driven onboarding review (`ai_service.review_onboarding`) surfaced to admin + organizer. `Onboarding.jsx` adds mobile-verify step + AI-review banner.
+- **AI event moderation**: draft → AI safety/scam review → live. `publish_event` gated on `moderation_status=='approved'` (auto-runs moderation on publish for new drafts); `/organizer/events/{id}/submit-review`; admin override `/admin/events/{eid}/moderation`. `MyEvents.jsx` shows AI moderation badge + "Submit for AI review".
+- **Attendee management & export** (`routes_attendees.py`, `export_service.py`): unified list across paid tickets + guest passes + RSVP invitees with filters (event/payment/check-in/RSVP/search/date) + stats. Export CSV / Excel(.xlsx, openpyxl) / PDF (reportlab). `Attendees.jsx`.
+- **AI attendee insights**: NL query endpoint `/organizer/attendees/insights` → {answer, names[], count} over real attendee data.
+- **Clickable Help/Support** (`Support.jsx`): WhatsApp (wa.me)/Call (tel:)/Email (mailto:) channels now tappable with context (user name, role, email) pre-filled.
+- Tech: added `openpyxl`. Seed bumped to `phase4-v1` (events get `moderation_status=approved`; demo org gets ₹500 wallet + verified mobile).
+
 ## MOCKED / SIMULATED (highlight)
-- Payments: simulated success (Razorpay-ready abstraction). No real charge.
-- WhatsApp: **simulated + logged** unless Twilio creds are provided (Twilio-ready). Ticket/reminder wa.me share links are real & tappable.
+- Payments: **Razorpay integrated** (test keys) for ticket booking + wallet recharge; go-live needs live keys.
+- WhatsApp: **simulated + logged** unless Twilio creds provided; wallet is STILL charged per message (by design, demo).
 - SMS/OTP: simulated + logged; OTP also returned as dev_otp.
-- GST/PAN/Bank verification: simulated (marked verified) in KYC submit.
+- GST/PAN/Bank verification: format-validated + simulated (marked verified) in KYC submit.
 - Real: Google Auth (Emergent), Email (Resend), Gemini AI (Emergent key).
+
+## Backlog (updated 2026-06)
+- P0: Real Razorpay live keys + real settlements payout; wire wallet-transaction atomicity (MongoDB session).
+- P1: Real WhatsApp/SMS (Twilio) — charge-after-successful-send compensation.
+- P1: Seat maps / zone selection for reserved seating.
+- P1: Marketing campaign builder that actually spends the ₹500 marketing wallet charge.
+- P2: Real GST/PAN/bank verification APIs, referral rewards, competitor auto-tracking, live event sales wall, multi-gate scanner roles.
+- P2: Organizer resubmit-after-flagged moderation guidance in UI; moderator note/audit on admin override.
+
+## Next Tasks
+- Consider deferring WhatsApp wallet charge until after successful enqueue (compensating credit).
+- Surface wallet balance in organizer header + low-balance nudge.
+
+## MOCKED / SIMULATED (pre-Phase-4, historical)
 
 ## Testing
 - Backend: 100% pass (curl + testing agent).

@@ -14,6 +14,17 @@ import api, { money, apiErr } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { useSocial } from "../../context/SocialContext";
 
+function loadRazorpay() {
+  return new Promise((resolve, reject) => {
+    if (window.Razorpay) return resolve(true);
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => resolve(true);
+    s.onerror = () => reject(new Error("Failed to load Razorpay checkout."));
+    document.body.appendChild(s);
+  });
+}
+
 function fmtDate(d) {
   if (!d) return "TBA";
   try { return new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }); }
@@ -142,6 +153,9 @@ export default function EventDetail() {
   const [useCredits, setUseCredits] = useState(false);
   const [quote, setQuote] = useState(null);
   const [paying, setPaying] = useState(false);
+  const [rzpCfg, setRzpCfg] = useState(null);
+
+  useEffect(() => { api.get("/payments/config").then((r) => setRzpCfg(r.data)).catch(() => {}); }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -220,14 +234,47 @@ export default function EventDetail() {
     catch { toast.error("Couldn't update wishlist."); }
   };
 
+  const finalize = (data) => {
+    toast.success(paid ? "Payment successful! 🎟️" : "Attendance confirmed! 🎟️");
+    setOpen(false);
+    navigate(`/bookings/${data.id}`);
+  };
+
   const pay = async () => {
     setPaying(true);
+    const body = { event_id: id, occurrence_id: selOcc, items, coupon_code: coupon || null, use_credits: useCredits, invite_token: invite?.token || null };
     try {
-      const { data } = await api.post("/bookings", { event_id: id, occurrence_id: selOcc, items, coupon_code: coupon || null, use_credits: useCredits, invite_token: invite?.token || null });
-      toast.success(paid ? "Booking confirmed! 🎟️" : "Attendance confirmed! 🎟️");
-      setOpen(false);
-      navigate(`/bookings/${data.id}`);
-    } catch (e) { toast.error(apiErr(e)); } finally { setPaying(false); }
+      // Free entry (RSVP/comp) or Razorpay not configured → confirm directly (simulated fallback).
+      if (!paid || !rzpCfg?.enabled) {
+        const { data } = await api.post("/bookings", body);
+        finalize(data);
+        return;
+      }
+      const { data: order } = await api.post("/payments/order", body);
+      if (order.free || !order.enabled) {
+        const { data } = await api.post("/bookings", body);
+        finalize(data);
+        return;
+      }
+      await loadRazorpay();
+      const rzp = new window.Razorpay({
+        key: order.key_id, amount: order.amount, currency: order.currency, order_id: order.order_id,
+        name: "Eventra", description: event.title,
+        prefill: { name: user?.name || "", email: user?.email || "", contact: user?.mobile || "" },
+        notes: { event_id: id },
+        theme: { color: "#E63946" },
+        handler: async (r) => {
+          try {
+            const { data } = await api.post("/bookings", { ...body,
+              razorpay_order_id: r.razorpay_order_id, razorpay_payment_id: r.razorpay_payment_id, razorpay_signature: r.razorpay_signature });
+            finalize(data);
+          } catch (e) { toast.error(apiErr(e)); setPaying(false); }
+        },
+        modal: { ondismiss: () => { setPaying(false); toast.info("Payment cancelled."); } },
+      });
+      rzp.on("payment.failed", (resp) => { toast.error(resp?.error?.description || "Payment failed. Please try again."); setPaying(false); });
+      rzp.open();
+    } catch (e) { toast.error(apiErr(e)); setPaying(false); }
   };
 
   if (loading) return <PageLoader label="Loading event" />;
@@ -486,7 +533,7 @@ export default function EventDetail() {
               {paying ? "Processing…" : !items.length ? "Select tickets" : paid ? `Pay ${quote ? money(quote.total) : ""}` : "Confirm attendance"}
             </Button>
           </DialogFooter>
-          {paid && <p className="text-xs text-center text-muted-foreground -mt-2">Simulated payment for demo. Razorpay-ready.</p>}
+          {paid && <p className="text-xs text-center text-muted-foreground -mt-2">{rzpCfg?.enabled ? "Secured by Razorpay · UPI, cards, netbanking & wallets." : "Simulated payment for demo. Razorpay-ready."}</p>}
         </DialogContent>
       </Dialog>
     </div>

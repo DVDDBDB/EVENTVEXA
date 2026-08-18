@@ -47,10 +47,15 @@ export default function Support() {
 
       {/* contact channels */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-8">
-        <Channel icon={WhatsappLogo} label="WhatsApp" value={contact?.whatsapp} color="text-emerald-600" />
-        <Channel icon={Phone} label="Call Helpline" value={contact?.phone} color="text-primary" />
-        <Channel icon={EnvelopeSimple} label="Email" value={contact?.email} color="text-navy" />
-        <Channel icon={ChatCircleDots} label="Working hours" value={contact?.hours} color="text-amber-600" />
+        <Channel icon={WhatsappLogo} label="WhatsApp" value={contact?.whatsapp} color="text-emerald-600"
+          href={contact?.whatsapp ? `https://wa.me/${(contact.whatsapp).replace(/\D/g, "")}?text=${encodeURIComponent(`Hi Eventra team, I'm ${user?.name || "a user"} (${audience}) and I need help with `)}` : null}
+          testid="channel-whatsapp" />
+        <Channel icon={Phone} label="Call Helpline" value={contact?.phone} color="text-primary"
+          href={contact?.phone ? `tel:${contact.phone.replace(/\s/g, "")}` : null} testid="channel-call" />
+        <Channel icon={EnvelopeSimple} label="Email" value={contact?.email} color="text-navy"
+          href={contact?.email ? `mailto:${contact.email}?subject=${encodeURIComponent(`Eventra support — ${user?.name || audience}`)}&body=${encodeURIComponent(`Hi Eventra team,\n\nI'm ${user?.name || "a user"} (${audience}, ${user?.email || ""}). I need help with:\n\n`)}` : null}
+          testid="channel-email" />
+        <Channel icon={ChatCircleDots} label="Working hours" value={contact?.hours} color="text-amber-600" testid="channel-hours" />
       </div>
 
       <div className="relative mb-4">
@@ -102,12 +107,21 @@ export default function Support() {
   );
 }
 
-function Channel({ icon: Icon, label, value, color }) {
-  return (
-    <div className="p-4 rounded-xl border border-border bg-card">
+function Channel({ icon: Icon, label, value, color, href, testid }) {
+  const inner = (
+    <>
       <Icon size={22} className={color} weight="fill" />
       <div className="text-xs text-muted-foreground mt-2">{label}</div>
-      <div className="font-medium text-sm truncate">{value}</div>
-    </div>
+      <div className="font-medium text-sm truncate">{value || "—"}</div>
+    </>
   );
+  if (href && value) {
+    return (
+      <a href={href} target={href.startsWith("http") ? "_blank" : undefined} rel="noreferrer" data-testid={testid}
+        className="p-4 rounded-xl border border-border bg-card transition-colors hover:border-primary/40 hover:bg-primary/5 block">
+        {inner}
+      </a>
+    );
+  }
+  return <div className="p-4 rounded-xl border border-border bg-card" data-testid={testid}>{inner}</div>;
 }

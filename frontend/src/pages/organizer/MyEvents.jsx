@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { PlusCircle, Sparkle, DotsThreeVertical, PencilSimple, Copy, Eye, EyeSlash, XCircle, UploadSimple } from "@phosphor-icons/react";
+import { PlusCircle, Sparkle, DotsThreeVertical, PencilSimple, Copy, Eye, EyeSlash, XCircle, UploadSimple, ShieldCheck } from "@phosphor-icons/react";
 import { PageLoader, EmptyState, StatusBadge, SmartImage } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
 import { toast } from "sonner";
 import api, { money, apiErr } from "../../lib/api";
+
+const MOD_STYLES = {
+  approved: "bg-emerald-100 text-emerald-700", flagged: "bg-amber-100 text-amber-800",
+  rejected: "bg-red-100 text-red-700", pending: "bg-zinc-100 text-zinc-600",
+};
 
 export default function MyEvents() {
   const [events, setEvents] = useState([]);
@@ -20,6 +25,16 @@ export default function MyEvents() {
       if (action === "duplicate") { const { data } = await api.post(`/organizer/events/${id}/duplicate`); toast.success("Event duplicated."); navigate(`/organizer/events/${data.id}/edit`); return; }
       const { data } = await api.post(`/organizer/events/${id}/${action}`);
       toast.success(data.message); load();
+    } catch (e) { toast.error(apiErr(e)); }
+  };
+
+  const submitReview = async (id) => {
+    try {
+      const { data } = await api.post(`/organizer/events/${id}/submit-review`);
+      const m = data.moderation || {};
+      if (data.moderation_status === "approved") toast.success("AI review passed — you can publish now.");
+      else toast.warning(`AI flagged this event: ${(m.reasons || []).join("; ") || m.summary || "Needs a human check."}`);
+      load();
     } catch (e) { toast.error(apiErr(e)); }
   };
 
@@ -43,6 +58,11 @@ export default function MyEvents() {
               <div className="relative">
                 <SmartImage src={e.banner} alt={e.title} ratio="video" rounded="rounded-none" />
                 <span className="absolute top-2 left-2 z-[2]"><StatusBadge status={e.status} /></span>
+                {e.moderation_status && e.moderation_status !== "approved" && (
+                  <span className={`absolute top-2 right-2 z-[2] inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${MOD_STYLES[e.moderation_status] || "bg-muted"}`} data-testid={`mod-badge-${e.id}`}>
+                    <ShieldCheck size={12} /> AI: {e.moderation_status}
+                  </span>
+                )}
               </div>
               <div className="p-4">
                 <h3 className="font-heading font-semibold tracking-tight truncate">{e.title}</h3>
@@ -54,6 +74,7 @@ export default function MyEvents() {
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild><button className="w-8 h-8 grid place-items-center rounded-lg border border-border" data-testid={`event-menu-${e.id}`}><DotsThreeVertical size={16} /></button></DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
+                        {e.status !== "published" && <DropdownMenuItem onClick={() => submitReview(e.id)} data-testid={`submit-review-${e.id}`}><ShieldCheck size={15} className="mr-2" /> Submit for AI review</DropdownMenuItem>}
                         {e.status !== "published" && <DropdownMenuItem onClick={() => act(e.id, "publish")}><UploadSimple size={15} className="mr-2" /> Publish</DropdownMenuItem>}
                         {e.status === "published" && <DropdownMenuItem onClick={() => act(e.id, "unpublish")}><EyeSlash size={15} className="mr-2" /> Unpublish</DropdownMenuItem>}
                         {e.status === "published" && <DropdownMenuItem asChild><Link to={`/events/${e.id}`}><Eye size={15} className="mr-2" /> View live</Link></DropdownMenuItem>}

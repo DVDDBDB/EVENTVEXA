@@ -20,6 +20,7 @@ dnspython==2.8.0
 ecdsa==0.19.2
 email-validator==2.3.0
 emergentintegrations==0.2.0
+et_xmlfile==2.0.0
 execnet==2.1.2
 fastapi==0.110.1
 fastuuid==0.14.0
@@ -66,6 +67,7 @@ mypy_extensions==1.1.0
 numpy==2.4.6
 oauthlib==3.3.1
 openai==1.99.9
+openpyxl==3.1.5
 packaging==26.3
 pandas==3.0.5
 passlib==1.7.4
@@ -96,6 +98,7 @@ python-multipart==0.0.32
 pytokens==0.4.1
 PyYAML==6.0.3
 qrcode==8.2
+razorpay==2.0.1
 referencing==0.37.0
 regex==2026.7.19
 reportlab==5.0.0

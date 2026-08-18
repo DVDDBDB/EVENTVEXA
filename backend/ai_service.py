@@ -344,3 +344,61 @@ async def find_duplicate_guests(guests, session_id):
     if not data or "duplicates" not in data:
         return {"duplicates": [], "note": "No likely duplicates detected."}
     return data
+
+
+# ---------------- Phase 4: onboarding review, moderation, insights ----------------
+async def review_onboarding(profile, session_id):
+    system = ("You are Eventra's compliance reviewer for organizer onboarding in India. Assess KYC "
+              "completeness and risk fairly. Output strict JSON only.")
+    slim = {k: profile.get(k) for k in ["company_name", "business_type", "gst_number", "pan_number",
+                                        "authorized_signatory", "registered_address", "contact_phone",
+                                        "mobile_verified"]}
+    prompt = (f"Organizer KYC: {json.dumps(slim)}. Validate GST (15-char GSTIN) and PAN (10-char AAAAA9999A) "
+              "formats, name/company consistency, and completeness. "
+              'Return JSON {"recommendation":"approve"|"review"|"reject","score": integer 0-100 confidence, '
+              '"reasons":[short strings max 4], "checks":{"gst":"ok"|"invalid"|"missing","pan":"ok"|"invalid"|"missing",'
+              '"mobile":"verified"|"unverified"}}. Recommend approve for complete, valid, low-risk profiles.')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"recommendation": "review", "score": 50,
+                    "reasons": ["Automated review is unavailable; a manual check is recommended."], "checks": {}}
+
+
+async def moderate_event(event, session_id):
+    system = ("You are Eventra's event safety moderator for India. Detect scams, illegal/unsafe activity, "
+              "misleading claims, and hate/adult content that violates policy. Be fair — legitimate events "
+              "must pass. Output strict JSON only.")
+    slim = {"title": event.get("title"), "description": event.get("description"), "genre": event.get("genre"),
+            "tags": event.get("tags"), "highlights": event.get("highlights"),
+            "prices": [c.get("price") for o in event.get("occurrences", []) for c in o.get("ticket_categories", [])]}
+    prompt = (f"Event: {json.dumps(slim)}. "
+              'Return JSON {"decision":"approve"|"flag"|"reject","risk":"low"|"medium"|"high",'
+              '"reasons":[short strings max 4],"summary": one plain line}. Approve safe, legitimate events; '
+              'flag if something needs a human check; reject only clear scams or prohibited content.')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"decision": "approve", "risk": "low", "reasons": [],
+                    "summary": "Auto-approved (moderator unavailable)."}
+
+
+async def moderate_template(text, ttype, session_id):
+    system = ("You review WhatsApp business message templates for policy compliance: no spam, no misleading "
+              "claims, no prohibited or offensive content, respectful tone. Output strict JSON only.")
+    prompt = (f'Template type: {ttype}. Message: """{text}""". Placeholders like {{name}} are allowed and normal. '
+              'Return JSON {"approved": true|false, "reason": short reason if not approved, '
+              '"suggestions":[0-2 short improvement tips]}. Approve normal, polite event messages.')
+    data = await _json_complete(session_id, system, prompt)
+    if data is None:
+        return {"approved": True, "reason": None, "suggestions": []}
+    return {"approved": bool(data.get("approved", True)), "reason": data.get("reason"),
+            "suggestions": data.get("suggestions", [])}
+
+
+async def attendee_insights(query, attendees, session_id):
+    system = ("You analyze an event's attendee list and answer the organizer's question using ONLY the provided "
+              "data. Never invent people or numbers. Output strict JSON only.")
+    slim = [{"name": a.get("name"), "payment": a.get("payment"), "checked_in": a.get("checked_in"),
+             "rsvp": a.get("rsvp"), "category": a.get("category"), "event": a.get("event")} for a in attendees[:800]]
+    prompt = (f"Attendees JSON: {json.dumps(slim)}\n\nOrganizer question: {query}\n"
+              'Return JSON {"answer": concise natural-language answer (max 80 words), '
+              '"names":[matching attendee names, max 50], "count": integer count of matches}.')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"answer": "I couldn't analyze that just now — please try again.", "names": [], "count": 0}

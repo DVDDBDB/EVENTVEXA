@@ -7,6 +7,15 @@ from event_utils import event_capacity, event_sold, event_cities, occs
 from routes_checkin import perform_scan
 from datetime import datetime, timedelta, timezone
 import os
+import re
+import ai_service
+
+PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+GST_RE = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$")
+
+
+def _norm_mobile(m: str) -> str:
+    return (m or "").strip().replace(" ", "")
 
 router = APIRouter()
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "").rstrip("/")
@@ -70,12 +79,25 @@ async def submit_kyc(user=Depends(require_roles("organizer"))):
     missing = [f for f in required if not prof.get(f)]
     if missing:
         raise HTTPException(400, f"Please complete: {', '.join(missing)}")
+    fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    if not (prof.get("mobile_verified") or (fresh or {}).get("mobile_verified")):
+        raise HTTPException(400, "Please verify your mobile number (+91) before submitting KYC.")
+    pan = (prof.get("pan_number") or "").upper().strip()
+    gst = (prof.get("gst_number") or "").upper().strip()
+    if not PAN_RE.match(pan):
+        raise HTTPException(400, "PAN number format looks invalid (expected e.g. AAACR1234A).")
+    if not GST_RE.match(gst):
+        raise HTTPException(400, "GST number format looks invalid (expected a 15-character GSTIN).")
+    review = await ai_service.review_onboarding({**prof, "gst_number": gst, "pan_number": pan,
+                                                 "mobile_verified": True}, f"onbrev_{user['id']}")
     await db.organizer_profiles.update_one({"user_id": user["id"]}, {"$set": {
+        "gst_number": gst, "pan_number": pan,
         "gst_verified": True, "pan_verified": True, "business_verified": True,
-        "verification_note": "Verified via compliant API (simulated)",
+        "verification_note": "Verified via compliant API (simulated)", "ai_review": review,
         "status": "agreement_pending", "kyc_submitted_at": now_iso(), "updated_at": now_iso()}})
     await audit_log(user["id"], "kyc.submitted", "organizer_profile", prof["id"])
-    return {"message": "KYC submitted and verified. Please review and sign the agreement.", "status": "agreement_pending"}
+    return {"message": "KYC submitted and verified. Please review and sign the agreement.",
+            "status": "agreement_pending", "ai_review": review}
 
 
 @router.get("/organizer/agreement")
@@ -121,6 +143,40 @@ async def set_payout(body: PayoutBody, user=Depends(require_roles("organizer")))
     await db.payout_accounts.update_one({"user_id": user["id"]}, {"$set": {"status": "verified"}})
     await audit_log(user["id"], "payout.updated", "payout", user["id"])
     return {"message": "Payout account saved and verified.", "status": "verified"}
+
+
+# ---------------- Onboarding mobile OTP (+91, mandatory) ----------------
+class OrgMobileReq(BaseModel):
+    mobile: str
+
+
+class OrgMobileVerify(BaseModel):
+    mobile: str
+    otp: str
+
+
+@router.post("/organizer/onboarding/mobile/request")
+async def onboarding_mobile_request(body: OrgMobileReq, user=Depends(require_roles("organizer"))):
+    from routes_auth import _issue_otp
+    mobile = _norm_mobile(body.mobile)
+    if not (mobile.startswith("+91") and len(mobile) == 13 and mobile[1:].isdigit()):
+        raise HTTPException(400, "Enter a valid Indian mobile number with the +91 country code (e.g. +919876543210).")
+    code = await _issue_otp(mobile, "org_onboarding", "sms", user.get("name"))
+    return {"message": "A one-time code was sent to your mobile (simulated).", "dev_otp": code}
+
+
+@router.post("/organizer/onboarding/mobile/verify")
+async def onboarding_mobile_verify(body: OrgMobileVerify, user=Depends(require_roles("organizer"))):
+    from routes_auth import _verify_otp
+    mobile = _norm_mobile(body.mobile)
+    await _verify_otp(mobile, "org_onboarding", body.otp)
+    await db.users.update_one({"id": user["id"]},
+                              {"$set": {"mobile": mobile, "mobile_verified": True, "updated_at": now_iso()}})
+    await _get_profile(user)
+    await db.organizer_profiles.update_one({"user_id": user["id"]},
+                                           {"$set": {"mobile": mobile, "mobile_verified": True, "updated_at": now_iso()}})
+    await audit_log(user["id"], "onboarding.mobile_verified", "organizer_profile", user["id"])
+    return {"message": "Mobile number verified.", "mobile": mobile, "mobile_verified": True}
 
 
 # ---------------- Events (Event -> Occurrence -> Venue) ----------------
@@ -259,6 +315,17 @@ async def publish_event(event_id: str, user=Depends(require_roles("organizer")))
             raise HTTPException(400, "Every occurrence needs a date and a city.")
     if not e.get("banner"):
         raise HTTPException(400, "Add a banner image before publishing.")
+    ms = e.get("moderation_status")
+    if ms != "approved":
+        if ms in (None, "not_submitted"):
+            result = await ai_service.moderate_event(e, f"evmod_{user['id']}")
+            decision = result.get("decision", "approve")
+            ms = "approved" if decision == "approve" else ("flagged" if decision == "flag" else "rejected")
+            await db.events.update_one({"id": event_id}, {"$set": {"moderation_status": ms,
+                                                                   "moderation": {**result, "reviewed_at": now_iso()}}})
+        if ms != "approved":
+            raise HTTPException(400, "This event must pass AI safety review before publishing. "
+                                     "Open 'Submit for AI review' on the event to see the details.")
     await db.events.update_one({"id": event_id}, {"$set": {"status": "published", "published_at": now_iso()}})
     await audit_log(user["id"], "event.published", "event", event_id)
     return {"message": "Event published and live!", "status": "published"}
@@ -271,6 +338,20 @@ async def unpublish_event(event_id: str, user=Depends(require_roles("organizer")
         raise HTTPException(404, "Event not found")
     await db.events.update_one({"id": event_id}, {"$set": {"status": "unpublished"}})
     return {"message": "Event unpublished.", "status": "unpublished"}
+
+
+@router.post("/organizer/events/{event_id}/submit-review")
+async def submit_event_review(event_id: str, user=Depends(require_roles("organizer"))):
+    e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]}, {"_id": 0})
+    if not e:
+        raise HTTPException(404, "Event not found")
+    result = await ai_service.moderate_event(e, f"evmod_{user['id']}")
+    decision = result.get("decision", "approve")
+    status = "approved" if decision == "approve" else ("flagged" if decision == "flag" else "rejected")
+    await db.events.update_one({"id": event_id}, {"$set": {"moderation_status": status,
+                                                           "moderation": {**result, "reviewed_at": now_iso()}}})
+    await audit_log(user["id"], "event.ai_reviewed", "event", event_id, {"decision": decision})
+    return {"moderation_status": status, "moderation": result}
 
 
 @router.post("/organizer/events/{event_id}/duplicate")

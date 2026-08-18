@@ -1,6 +1,8 @@
 import io
 import base64
 import secrets
+import asyncio
+import logging
 import qrcode
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
@@ -13,8 +15,10 @@ from delivery_service import deliver_tickets
 from pdf_service import build_ticket_pdf
 from event_utils import find_occ, find_cat, occ_paid, cats, public_event, maps_link
 from routes_coupons import validate_coupon, record_redemption
+import payments
 
 router = APIRouter()
+logger = logging.getLogger("eventra.booking")
 
 
 class QuoteItem(BaseModel):
@@ -33,6 +37,9 @@ class QuoteBody(BaseModel):
 class BookBody(QuoteBody):
     payment_method_id: Optional[str] = None
     invite_token: Optional[str] = None
+    razorpay_order_id: Optional[str] = None
+    razorpay_payment_id: Optional[str] = None
+    razorpay_signature: Optional[str] = None
 
 
 def make_qr(data: str) -> str:
@@ -140,6 +147,29 @@ async def quote(body: QuoteBody, user=Depends(require_roles("customer"))):
     return q
 
 
+@router.get("/payments/config")
+async def payments_config():
+    return {"enabled": payments.enabled(), "key_id": payments.key_id(), "currency": "INR"}
+
+
+@router.post("/payments/order")
+async def create_payment_order(body: BookBody, user=Depends(require_roles("customer"))):
+    cfg = await get_config()
+    q = await _compute(body, user, cfg)
+    if not q["paid"] or q["total"] <= 0:
+        return {"free": True}
+    if not payments.enabled():
+        return {"free": False, "enabled": False}
+    amount = int(round(q["total"] * 100))
+    order = await asyncio.to_thread(payments.create_order, amount, gen_id("rcpt_"),
+                                    {"event_id": body.event_id, "user_id": user["id"]})
+    await db.payment_orders.insert_one({"order_id": order["id"], "user_id": user["id"],
+                                        "event_id": body.event_id, "occurrence_id": body.occurrence_id,
+                                        "amount": amount, "status": "created", "created_at": now_iso()})
+    return {"free": False, "enabled": True, "order_id": order["id"], "amount": amount,
+            "currency": "INR", "key_id": payments.key_id()}
+
+
 @router.post("/bookings")
 async def create_booking(body: BookBody, background: BackgroundTasks, user=Depends(require_roles("customer"))):
     cfg = await get_config()
@@ -176,6 +206,20 @@ async def create_booking(body: BookBody, background: BackgroundTasks, user=Depen
             raise HTTPException(403, "Your approval has expired. Please request to attend again.")
 
     q = await _compute(body, user, cfg)
+    rzp_payment_id = None
+    if q["paid"] and q["total"] > 0 and payments.enabled():
+        if not (body.razorpay_order_id and body.razorpay_payment_id and body.razorpay_signature):
+            raise HTTPException(402, "Payment required. Please complete the Razorpay payment to confirm your booking.")
+        if not payments.verify_signature(body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature):
+            raise HTTPException(400, "Payment verification failed. Please try again.")
+        po = await db.payment_orders.find_one({"order_id": body.razorpay_order_id, "user_id": user["id"]})
+        if not po or po.get("amount") != int(round(q["total"] * 100)):
+            raise HTTPException(400, "Payment amount mismatch. Please retry your booking.")
+        if po.get("status") == "consumed":
+            raise HTTPException(400, "This payment has already been used for a booking.")
+        await db.payment_orders.update_one({"order_id": body.razorpay_order_id},
+                                           {"$set": {"status": "consumed", "payment_id": body.razorpay_payment_id, "updated_at": now_iso()}})
+        rzp_payment_id = body.razorpay_payment_id
     booking_id = gen_id("bkg_")
     checkpoints = {c["id"]: c["name"] for c in event.get("checkpoints", [])}
     occ_label = occ.get("label") or f"{occ.get('city')} · {occ.get('date')}"
@@ -249,6 +293,7 @@ async def create_booking(body: BookBody, background: BackgroundTasks, user=Depen
                "total": q["total"], "paid": q["paid"], "status": "confirmed",
                "payment_status": "paid" if q["paid"] else "free",
                "payment_method_id": body.payment_method_id,
+               "razorpay_payment_id": rzp_payment_id, "razorpay_order_id": body.razorpay_order_id if rzp_payment_id else None,
                "invoice_id": (invoice or {}).get("id"), "invoice_number": (invoice or {}).get("invoice_number"),
                "ticket_count": len(tickets), "earned_points": q["earn_points"], "created_at": now_iso()}
     await db.bookings.insert_one(dict(booking))
@@ -333,8 +378,15 @@ async def cancel_booking(booking_id: str, user=Depends(get_current_user)):
                   "txn_ref": gen_id("rfn_").upper()[:14], "created_at": now_iso()}
         await db.invoices.insert_one(dict(refund))
         refund_no = refund["invoice_number"]
+    rzp_refund_id = None
+    if b.get("paid") and b.get("razorpay_payment_id") and payments.enabled():
+        try:
+            rf = await asyncio.to_thread(payments.refund, b["razorpay_payment_id"], int(round(b.get("total", 0) * 100)))
+            rzp_refund_id = rf.get("id")
+        except Exception as e:
+            logger.error(f"Razorpay refund failed for {booking_id}: {e}")
     await db.bookings.update_one({"id": booking_id}, {"$set": {"status": "refunded", "payment_status": "refunded",
-                                                               "refund_invoice": refund_no}})
+                                                               "refund_invoice": refund_no, "razorpay_refund_id": rzp_refund_id}})
     await notify(user["id"], "whatsapp", "refund", "Booking cancelled",
                  f"Your booking for {b['event_title']} was cancelled.")
     return {"message": "Booking cancelled and refund initiated.", "refund_invoice": refund_no}

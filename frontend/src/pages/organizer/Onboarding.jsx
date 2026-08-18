@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle, ArrowRight, IdentificationCard, Bank, FileText, WarningCircle } from "@phosphor-icons/react";
+import { CheckCircle, ArrowRight, IdentificationCard, Bank, FileText, WarningCircle, DeviceMobile, Robot, ShieldCheck } from "@phosphor-icons/react";
 import { PageLoader, StatusBadge } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -13,6 +13,7 @@ import api, { apiErr } from "../../lib/api";
 
 const STEPS = ["incomplete", "verification_pending", "agreement_pending", "admin_approval_pending", "approved"];
 const BIZ = ["Sole Proprietor", "Partnership", "Private Limited", "LLP", "Trust / NGO"];
+const REC_STYLES = { approve: "border-emerald-200 bg-emerald-50 text-emerald-800", review: "border-amber-200 bg-amber-50 text-amber-800", reject: "border-red-200 bg-red-50 text-red-800" };
 
 export default function Onboarding() {
   const [profile, setProfile] = useState(null);
@@ -23,11 +24,18 @@ export default function Onboarding() {
   const [accepted, setAccepted] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  // mobile OTP
+  const [mobile, setMobile] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [devOtp, setDevOtp] = useState("");
+
   const load = async () => {
     const [p, po, ag] = await Promise.all([
       api.get("/organizer/profile"), api.get("/organizer/payout"), api.get("/organizer/agreement"),
     ]);
     setProfile(p.data); setForm(p.data); setPayout(po.data || {}); setAgreement(ag.data);
+    if (p.data.mobile) setMobile(p.data.mobile);
     setLoading(false);
   };
   useEffect(() => { load(); }, []);
@@ -35,6 +43,14 @@ export default function Onboarding() {
   const stepIdx = STEPS.indexOf(profile?.status);
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
 
+  const sendOtp = async () => {
+    try { const { data } = await api.post("/organizer/onboarding/mobile/request", { mobile }); setOtpSent(true); setDevOtp(data.dev_otp); toast.success(data.message); }
+    catch (e) { toast.error(apiErr(e)); }
+  };
+  const verifyOtp = async () => {
+    try { const { data } = await api.post("/organizer/onboarding/mobile/verify", { mobile, otp }); toast.success(data.message); setOtpSent(false); setOtp(""); load(); }
+    catch (e) { toast.error(apiErr(e)); }
+  };
   const saveKyc = async () => {
     try { await api.put("/organizer/kyc", form); toast.success("KYC details saved."); load(); }
     catch (e) { toast.error(apiErr(e)); }
@@ -54,6 +70,8 @@ export default function Onboarding() {
 
   if (loading) return <PageLoader />;
   const approved = profile.status === "approved";
+  const mobileVerified = !!profile.mobile_verified;
+  const review = profile.ai_review;
 
   return (
     <div className="max-w-3xl">
@@ -63,12 +81,9 @@ export default function Onboarding() {
         <StatusBadge status={profile.status} />
       </div>
 
-      {/* progress */}
       <div className="flex items-center gap-1 mb-8">
         {STEPS.map((s, i) => (
-          <React.Fragment key={s}>
-            <div className={`h-1.5 flex-1 rounded-full ${i <= stepIdx ? "bg-primary" : "bg-muted"}`} />
-          </React.Fragment>
+          <div key={s} className={`h-1.5 flex-1 rounded-full ${i <= stepIdx ? "bg-primary" : "bg-muted"}`} />
         ))}
       </div>
 
@@ -89,8 +104,40 @@ export default function Onboarding() {
         </div>
       )}
 
+      {/* AI onboarding review */}
+      {review && (
+        <div className={`mb-6 rounded-xl border p-4 ${REC_STYLES[review.recommendation] || "border-border bg-card"}`} data-testid="ai-review-banner">
+          <div className="flex items-center gap-2 font-semibold text-sm"><Robot size={18} weight="fill" /> AI onboarding review · <span className="capitalize">{review.recommendation}</span>{typeof review.score === "number" ? ` (${review.score}% confidence)` : ""}</div>
+          {review.reasons?.length > 0 && <ul className="mt-2 text-sm list-disc pl-5 space-y-0.5">{review.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>}
+          <p className="text-xs mt-2 opacity-80">This automated assessment assists the admin team with your final approval.</p>
+        </div>
+      )}
+
+      {/* Mobile verification */}
+      <Section icon={DeviceMobile} title="1. Verify mobile (+91)" done={mobileVerified}>
+        {mobileVerified ? (
+          <p className="text-sm text-emerald-600 inline-flex items-center gap-1" data-testid="mobile-verified"><CheckCircle weight="fill" /> {profile.mobile} verified</p>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">A verified Indian mobile number is required before you submit KYC.</p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="+919876543210" className="sm:max-w-xs" data-testid="onboarding-mobile" disabled={otpSent} />
+              {!otpSent ? (
+                <Button onClick={sendOtp} className="rounded-full" data-testid="send-otp">Send OTP</Button>
+              ) : (
+                <>
+                  <Input value={otp} onChange={(e) => setOtp(e.target.value)} placeholder="Enter OTP" className="sm:max-w-[140px]" data-testid="onboarding-otp" />
+                  <Button onClick={verifyOtp} className="rounded-full" data-testid="verify-otp">Verify</Button>
+                </>
+              )}
+            </div>
+            {otpSent && devOtp && <p className="text-xs text-muted-foreground" data-testid="dev-otp-hint">Demo OTP: <span className="font-mono font-semibold">{devOtp}</span></p>}
+          </div>
+        )}
+      </Section>
+
       {/* KYC */}
-      <Section icon={IdentificationCard} title="1. Business KYC" done={stepIdx >= 1}>
+      <Section icon={IdentificationCard} title="2. Business KYC (PAN + GST)" done={stepIdx >= 1}>
         <div className="grid sm:grid-cols-2 gap-4">
           <Field label="Company / Business name"><Input value={form.company_name || ""} onChange={set("company_name")} data-testid="kyc-company" /></Field>
           <Field label="Business type">
@@ -109,13 +156,14 @@ export default function Onboarding() {
         {!approved && (
           <div className="flex gap-2 mt-4">
             <Button variant="outline" onClick={saveKyc} className="rounded-full" data-testid="save-kyc">Save draft</Button>
-            {stepIdx < 1 && <Button onClick={submitKyc} className="rounded-full" data-testid="submit-kyc">Submit for verification</Button>}
+            {stepIdx < 1 && <Button onClick={submitKyc} disabled={!mobileVerified} className="rounded-full" data-testid="submit-kyc">Submit for verification</Button>}
           </div>
         )}
+        {stepIdx < 1 && !mobileVerified && <p className="text-xs text-muted-foreground mt-2">Verify your mobile number first.</p>}
       </Section>
 
       {/* Payout */}
-      <Section icon={Bank} title="2. Payout account" done={payout.status === "verified"}>
+      <Section icon={Bank} title="3. Payout account" done={payout.status === "verified"}>
         <div className="grid sm:grid-cols-2 gap-4">
           <Field label="Account holder"><Input value={payout.account_holder || ""} onChange={(e) => setPayout({ ...payout, account_holder: e.target.value })} data-testid="payout-holder" /></Field>
           <Field label="Account number"><Input value={payout.account_number && payout.account_number !== "stored_securely" ? payout.account_number : ""} onChange={(e) => setPayout({ ...payout, account_number: e.target.value })} placeholder={payout.account_number_masked || ""} data-testid="payout-number" /></Field>
@@ -126,7 +174,7 @@ export default function Onboarding() {
       </Section>
 
       {/* Agreement */}
-      <Section icon={FileText} title="3. Organizer agreement" done={!!agreement?.signed}>
+      <Section icon={FileText} title="4. Organizer agreement" done={!!agreement?.signed}>
         {agreement?.signed ? (
           <p className="text-sm text-emerald-600 inline-flex items-center gap-1"><CheckCircle weight="fill" /> Signed v{agreement.signed.version} by {agreement.signed.signatory} on {new Date(agreement.signed.signed_at).toLocaleDateString("en-IN")}</p>
         ) : (

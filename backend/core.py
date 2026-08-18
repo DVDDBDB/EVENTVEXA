@@ -155,6 +155,11 @@ DEFAULT_CONFIG = {
         "max_attempts": 5,
     },
     "login": {"max_attempts": 5, "lockout_minutes": 15},
+    "service_pricing": {
+        "whatsapp_message": 0.5,
+        "qr_ticket": 2.0,
+        "marketing_campaign": 500.0,
+    },
     "booking_fee_label": "Convenience Fee",
     "brand_name": "Eventra",
 }

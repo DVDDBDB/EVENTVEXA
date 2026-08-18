@@ -17,6 +17,7 @@ import seed
 import routes_auth, routes_profile, routes_catalog, routes_booking
 import routes_organizer, routes_ai, routes_admin, routes_support, routes_checkin
 import routes_guests, routes_coupons, routes_social, routes_cron
+import routes_wallet, routes_attendees
 
 app = FastAPI(title="Eventra API")
 api_router = APIRouter(prefix="/api")
@@ -29,7 +30,8 @@ async def root():
 
 for mod in (routes_auth, routes_catalog, routes_profile, routes_booking,
             routes_organizer, routes_ai, routes_admin, routes_support, routes_checkin,
-            routes_guests, routes_coupons, routes_social, routes_cron):
+            routes_guests, routes_coupons, routes_social, routes_cron,
+            routes_wallet, routes_attendees):
     api_router.include_router(mod.router)
 
 app.include_router(api_router)

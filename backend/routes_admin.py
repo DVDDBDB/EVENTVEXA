@@ -258,6 +258,19 @@ async def a_unpublish(eid: str, user=Depends(admin_dep)):
     return {"message": "Event unpublished by admin."}
 
 
+@router.post("/admin/events/{eid}/moderation")
+async def a_moderation(eid: str, body: dict, user=Depends(admin_dep)):
+    action = (body or {}).get("action")
+    status = {"approve": "approved", "reject": "rejected"}.get(action)
+    if not status:
+        raise HTTPException(400, "Invalid action")
+    await db.events.update_one({"id": eid}, {"$set": {"moderation_status": status,
+                                                      "moderation.admin_override": True,
+                                                      "moderation.reviewed_at": now_iso()}})
+    await audit_log(user["id"], f"event.moderation_{status}", "event", eid)
+    return {"message": f"Event moderation {status}.", "moderation_status": status}
+
+
 # ---------------- Finance ----------------
 @router.get("/admin/bookings")
 async def a_bookings(user=Depends(admin_dep)):

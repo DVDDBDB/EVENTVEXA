@@ -15,8 +15,10 @@ from core import db, gen_id, now_iso, require_roles, notify, clean
 from email_service import send_generic_email
 from event_utils import find_occ, public_event, maps_link
 from pdf_service import build_ticket_pdf
+from whatsapp_service import send_whatsapp
 import guest_tickets
 import ai_service
+import wallet_service
 
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "").rstrip("/")
 
@@ -109,6 +111,13 @@ async def send_invitations(event_id: str, body: SendBody, request_base: Optional
     if body.guest_ids:
         q["id"] = {"$in": body.guest_ids}
     guests = await db.guests.find(q, {"_id": 0}).to_list(5000)
+    wa_recipients = [g for g in guests if g.get("mobile")]
+    charge_amount = 0.0
+    if wa_recipients:
+        res = await wallet_service.charge(user["id"], "whatsapp_message", len(wa_recipients),
+                                          f"WhatsApp invitations · {e['title']}",
+                                          {"event_id": event_id, "count": len(wa_recipients)}, enforce=True)
+        charge_amount = res.get("amount", 0.0)
     tmpl = e.get("invitation_template") or {}
     subject = tmpl.get("subject") or f"You're invited: {e['title']}"
     sent = 0
@@ -119,9 +128,12 @@ async def send_invitations(event_id: str, body: SendBody, request_base: Optional
             await send_generic_email(g["email"], g["name"], subject, [msg, f"Respond here: {link}"])
         if g.get("mobile"):
             await notify(g["id"], "sms", "invitation", subject, f"{msg} {link}")
+            await send_whatsapp(g["mobile"], f"{msg} {link}")
         await db.guests.update_one({"id": g["id"]}, {"$set": {"invite_status": "sent" if g["invite_status"] == "pending" else g["invite_status"], "sent_at": now_iso()}})
         sent += 1
-    return {"message": f"Invitations sent to {sent} guest(s).", "sent": sent}
+    return {"message": f"Invitations sent to {sent} guest(s).", "sent": sent,
+            "wallet_charged": round(charge_amount, 2),
+            "wallet_balance": await wallet_service.get_balance(user["id"])}
 
 
 class RSVPConfig(BaseModel):
@@ -280,6 +292,9 @@ async def resend_guest_ticket(gid: str, user=Depends(require_roles("organizer"))
         raise HTTPException(400, "Complimentary tickets are only for RSVP events. Invite-only guests get tickets after payment.")
     if (g.get("response") or {}).get("status") != "attending":
         raise HTTPException(400, "This guest has not confirmed attendance yet.")
+    if g.get("mobile"):
+        await wallet_service.charge(user["id"], "whatsapp_message", 1, f"Resend ticket · {e['title']}",
+                                    {"guest_id": gid}, enforce=True)
     t = await guest_tickets.issue_guest_ticket(g, e, occ, deliver=True)
     share = f"{APP_BASE_URL}/t/{t['share_token']}" if APP_BASE_URL else ""
     return {"message": f"Ticket sent to {g['name']}.", "share_link": share, "code": t["code"]}

@@ -13,6 +13,7 @@ from event_utils import maps_link
 from pdf_service import build_ticket_pdf
 from email_service import send_ticket_email
 from whatsapp_service import send_whatsapp, wa_share_link
+import wallet_service
 
 logger = logging.getLogger("eventra.guest_tickets")
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "").rstrip("/")
@@ -51,6 +52,12 @@ async def issue_guest_ticket(guest: dict, event: dict, occ: dict, deliver: bool 
     await db.tickets.insert_one(dict(ticket))
     await db.guests.update_one({"id": guest["id"]},
                                {"$set": {"ticket_id": ticket["id"], "ticket_issued": True, "updated_at": now_iso()}})
+    if event.get("organizer_id"):
+        try:
+            await wallet_service.charge(event["organizer_id"], "qr_ticket", 1, f"QR pass · {event['title']}",
+                                        {"ticket_id": ticket["id"], "event_id": event["id"]}, enforce=False)
+        except Exception as e:
+            logger.error(f"Wallet QR charge failed: {e}")
     if deliver:
         await deliver_guest_ticket(guest, event, ticket)
     return ticket

@@ -43,6 +43,8 @@ import Onboarding from "./pages/organizer/Onboarding";
 import AccessControl from "./pages/organizer/AccessControl";
 import Coupons from "./pages/organizer/Coupons";
 import Guests from "./pages/organizer/Guests";
+import Wallet from "./pages/organizer/Wallet";
+import Attendees from "./pages/organizer/Attendees";
 
 // admin
 import AdminLayout from "./pages/admin/AdminLayout";
@@ -104,6 +106,8 @@ function AppRouter() {
         <Route path="events/:id/edit" element={<EventEditor />} />
         <Route path="coupons" element={<Coupons />} />
         <Route path="guests" element={<Guests />} />
+        <Route path="attendees" element={<Attendees />} />
+        <Route path="wallet" element={<Wallet />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="services" element={<Services />} />
         <Route path="package-builder" element={<PackageBuilder />} />
