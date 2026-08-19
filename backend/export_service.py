@@ -77,3 +77,43 @@ def to_pdf(attendees, title="Attendees") -> bytes:
     elems.append(t)
     doc.build(elems)
     return buf.getvalue()
+
+
+# ---- Generic table export (headers + rows) ----
+def export_table(headers, rows, fmt="csv", title="Export") -> bytes:
+    fmt = (fmt or "csv").lower()
+    if fmt in ("xlsx", "excel"):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = title[:28]
+        ws.append(headers)
+        for c in ws[1]:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor="1D3557")
+        for r in rows:
+            ws.append(r)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+    if fmt == "pdf":
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(buf, pagesize=landscape(A4), topMargin=14 * mm, bottomMargin=12 * mm,
+                                leftMargin=10 * mm, rightMargin=10 * mm, title=title)
+        styles = getSampleStyleSheet()
+        data = [headers] + rows
+        t = Table(data, repeatRows=1)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1D3557")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D8DEE9")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F4F6FA")]),
+        ]))
+        doc.build([Paragraph(f"<b>{title}</b>", styles["Title"]), Spacer(1, 8), t])
+        return buf.getvalue()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(headers)
+    w.writerows(rows)
+    return buf.getvalue().encode("utf-8-sig")

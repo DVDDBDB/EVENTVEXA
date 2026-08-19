@@ -15,7 +15,7 @@ export default function AccessControl() {
   const [checkers, setCheckers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", email: "", pin: "", event_ids: [], checkpoint_ids: [] });
+  const [form, setForm] = useState({ name: "", email: "", pin: "", event_ids: [], checkpoint_ids: [], category_names: [] });
   // invites & requests
   const [eventId, setEventId] = useState("");
   const [invites, setInvites] = useState([]);
@@ -43,14 +43,22 @@ export default function AccessControl() {
     return [...ids].map((s) => JSON.parse(s));
   };
 
+  const selectedCategories = () => {
+    const names = new Set();
+    events.filter((e) => form.event_ids.includes(e.id)).forEach((e) =>
+      (e.occurrences || []).forEach((o) => (o.ticket_categories || []).forEach((c) => c.name && names.add(c.name))));
+    return [...names];
+  };
+
   const toggleEvent = (id) => setForm((f) => ({ ...f, event_ids: f.event_ids.includes(id) ? f.event_ids.filter((x) => x !== id) : [...f.event_ids, id] }));
   const toggleCp = (id) => setForm((f) => ({ ...f, checkpoint_ids: f.checkpoint_ids.includes(id) ? f.checkpoint_ids.filter((x) => x !== id) : [...f.checkpoint_ids, id] }));
+  const toggleCat = (n) => setForm((f) => ({ ...f, category_names: f.category_names.includes(n) ? f.category_names.filter((x) => x !== n) : [...f.category_names, n] }));
 
   const createChecker = async () => {
     try {
       await api.post("/organizer/checkers", form);
       toast.success("Checker created.");
-      setOpen(false); setForm({ name: "", email: "", pin: "", event_ids: [], checkpoint_ids: [] });
+      setOpen(false); setForm({ name: "", email: "", pin: "", event_ids: [], checkpoint_ids: [], category_names: [] });
       loadBase();
     } catch (e) { toast.error(apiErr(e)); }
   };
@@ -94,7 +102,7 @@ export default function AccessControl() {
                 <div key={c.id} className="p-4 rounded-xl border border-border bg-card flex items-center justify-between" data-testid={`checker-${c.id}`}>
                   <div>
                     <div className="font-semibold">{c.name} <span className="text-xs text-muted-foreground">· {c.email}</span></div>
-                    <div className="text-xs text-muted-foreground mt-0.5">PIN {c.pin} · {c.event_ids.length} event(s) · {c.checkpoint_ids?.length ? `${c.checkpoint_ids.length} checkpoint(s)` : "all checkpoints"}</div>
+                    <div className="text-xs text-muted-foreground mt-0.5">PIN {c.pin} · {c.event_ids.length} event(s) · {c.checkpoint_ids?.length ? `${c.checkpoint_ids.length} checkpoint(s)` : "all checkpoints"} · {c.category_names?.length ? c.category_names.join(", ") : "all categories"}</div>
                   </div>
                   <button onClick={() => delChecker(c.id)} className="text-destructive" data-testid={`del-checker-${c.id}`}><Trash size={16} /></button>
                 </div>
@@ -206,6 +214,19 @@ export default function AccessControl() {
                       className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${on ? "bg-emerald-100 text-emerald-800 border-emerald-300" : "bg-background text-muted-foreground border-border"}`}>{c.name}</button>;
                   })}
                 </div>
+              </div>
+            )}
+            {selectedCategories().length > 0 && (
+              <div>
+                <Label className="mb-1.5 block">Ticket categories they can scan (empty = all)</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedCategories().map((n) => {
+                    const on = form.category_names.includes(n);
+                    return <button key={n} type="button" onClick={() => toggleCat(n)} data-testid={`checker-cat-${n}`}
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${on ? "bg-primary/10 text-primary border-primary/40" : "bg-background text-muted-foreground border-border"}`}>{n}</button>;
+                  })}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1.5">e.g. a VIP Gate checker scanning a Regular ticket will be blocked with "Category not authorized".</p>
               </div>
             )}
           </div>

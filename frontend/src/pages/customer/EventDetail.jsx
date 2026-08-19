@@ -30,6 +30,8 @@ function fmtDate(d) {
   try { return new Date(d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }); }
   catch { return d; }
 }
+const BE = process.env.REACT_APP_BACKEND_URL;
+const mediaUrl = (u) => (u && typeof u === "string" && u.startsWith("/api") ? `${BE}${u}` : u);
 const isPaid = (o) => o && !o.is_free && (o.mode === "public" || o.requires_payment);
 const MODE_LABEL = { invite_only: "Invite only", rsvp: "RSVP", approval: "Approval required" };
 
@@ -288,12 +290,14 @@ export default function EventDetail() {
   const wished = social?.isWishlisted(id);
   const shareUrl = `${window.location.origin}/events/${id}`;
   const rating = event.rating || {};
+  const closedKey = occ?.mode === "rsvp" ? "rsvp" : occ?.mode === "invite_only" ? "invite" : occ?.mode === "approval" ? "approval" : "tickets";
+  const occClosed = !!event.closed?.[closedKey];
 
   return (
     <div>
       <div className="relative">
         <div className="h-[38vh] md:h-[46vh] max-h-[80vh] relative overflow-hidden">
-          <img src={event.banner} alt={event.title} className="w-full h-full object-cover" />
+          <img src={mediaUrl(event.banner)} alt={event.title} className="w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-black/20" />
         </div>
         <div className="mx-auto max-w-7xl px-4 md:px-6">
@@ -301,7 +305,7 @@ export default function EventDetail() {
           <div className="-mt-24 md:-mt-28 relative z-10 grid lg:grid-cols-12 gap-8">
             <div className="lg:col-span-8">
               <div className="rounded-xl overflow-hidden w-40 md:w-48 shadow-xl border border-border">
-                <SmartImage src={event.banner} alt={event.title} ratio="poster" rounded="rounded-none" />
+                <SmartImage src={mediaUrl(event.banner)} alt={event.title} ratio="poster" rounded="rounded-none" />
               </div>
               <div className="flex items-center flex-wrap gap-2 mt-4">
                 <span className="inline-block px-2.5 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold capitalize">{event.genre}</span>
@@ -334,6 +338,20 @@ export default function EventDetail() {
                   <h3 className="font-heading text-xl font-semibold mb-2">About</h3>
                   <p className="text-foreground/80 leading-relaxed">{event.description}</p>
                 </div>
+                {(event.gallery || []).length > 0 && (
+                  <div data-testid="event-gallery">
+                    <h3 className="font-heading text-xl font-semibold mb-3">Gallery</h3>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {event.gallery.map((m, i) => (
+                        <div key={m.id || i} className="rounded-xl overflow-hidden border border-border aspect-video bg-muted">
+                          {m.kind === "video"
+                            ? <video src={mediaUrl(m.url)} controls className="w-full h-full object-cover" />
+                            : <img src={mediaUrl(m.url)} alt="" loading="lazy" className="w-full h-full object-cover" />}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {occ && (occ.venue || occ.city) && (
                   <div data-testid="event-map">
                     <h3 className="font-heading text-xl font-semibold mb-2">Getting there</h3>
@@ -440,7 +458,12 @@ export default function EventDetail() {
                       })}
                     </div>
 
-                    {inviteLockedHere ? (
+                    {occClosed ? (
+                      <div className="mt-5 rounded-lg bg-muted p-4 text-sm flex items-start gap-2" data-testid="occ-closed">
+                        <LockKey size={18} className="text-muted-foreground mt-0.5" />
+                        <div>{closedKey === "tickets" ? "Ticket sales have closed for this event." : "The response period for this event has ended."} Existing confirmations remain valid.</div>
+                      </div>
+                    ) : inviteLockedHere ? (
                       <div className="mt-5 rounded-lg bg-muted p-4 text-sm flex items-start gap-2">
                         <LockKey size={18} className="text-navy mt-0.5" />
                         <div>This is an invite-only show. Please use the private invite link shared with you.</div>

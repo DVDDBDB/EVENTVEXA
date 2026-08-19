@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { MagnifyingGlass, Question, WhatsappLogo, Phone, EnvelopeSimple, ChatCircleDots, Plus } from "@phosphor-icons/react";
 import { PageLoader, EmptyState, StatusBadge } from "../../components/shared";
 import { Button } from "../../components/ui/button";
@@ -13,6 +14,7 @@ import { useAuth } from "../../context/AuthContext";
 
 export default function Support() {
   const { user } = useAuth();
+  const [params] = useSearchParams();
   const audience = user?.role === "organizer" ? "organizer" : "customer";
   const [faqs, setFaqs] = useState([]);
   const [contact, setContact] = useState(null);
@@ -31,12 +33,31 @@ export default function Support() {
   };
   useEffect(() => { load(); }, []);
 
+  // Prefill an inquiry when arriving from Services "Inquire"
+  useEffect(() => {
+    const service = params.get("service");
+    if (service) {
+      const evt = params.get("event") || "";
+      setForm({
+        subject: `Service inquiry: ${service}`,
+        category: params.get("inquiry_type") || "service_inquiry",
+        message: `Hi Eventra team,\n\nOrganizer: ${user?.name || ""} (${user?.email || ""})\n` +
+                 (evt ? `Event: ${evt}\n` : "") + `Service: ${service}\n\nI'd like to know more about this service. Please get in touch.`,
+      });
+      setOpen(true);
+    }
+  }, [params, user]);
+
   const filtered = q ? faqs.filter((f) => (f.question + f.answer).toLowerCase().includes(q.toLowerCase())) : faqs;
 
   const createTicket = async () => {
-    try { await api.post("/support/tickets", form); toast.success("Support ticket created."); setOpen(false); setForm({ subject: "", category: "General", message: "" }); load(); }
+    try { await api.post("/support/tickets", form); toast.success("Support ticket created — our team will respond shortly."); setOpen(false); setForm({ subject: "", category: "General", message: "" }); load(); }
     catch (e) { toast.error(apiErr(e)); }
   };
+
+  const inquiryService = params.get("service");
+  const waText = encodeURIComponent(`Hi Eventra team, I'm ${user?.name || "an organizer"} (${audience})` +
+    (inquiryService ? ` — I'd like to inquire about the "${inquiryService}" service.` : " and I need help with "));
 
   if (loading) return <PageLoader />;
 
@@ -48,7 +69,7 @@ export default function Support() {
       {/* contact channels */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-8">
         <Channel icon={WhatsappLogo} label="WhatsApp" value={contact?.whatsapp} color="text-emerald-600"
-          href={contact?.whatsapp ? `https://wa.me/${(contact.whatsapp).replace(/\D/g, "")}?text=${encodeURIComponent(`Hi Eventra team, I'm ${user?.name || "a user"} (${audience}) and I need help with `)}` : null}
+          href={contact?.whatsapp ? `https://wa.me/${(contact.whatsapp).replace(/\D/g, "")}?text=${waText}` : null}
           testid="channel-whatsapp" />
         <Channel icon={Phone} label="Call Helpline" value={contact?.phone} color="text-primary"
           href={contact?.phone ? `tel:${contact.phone.replace(/\s/g, "")}` : null} testid="channel-call" />

@@ -24,6 +24,19 @@ APP_BASE_URL = os.environ.get("APP_BASE_URL", "").rstrip("/")
 
 router = APIRouter()
 
+
+def _rsvp_deadline_past(deadline):
+    if not deadline:
+        return False
+    try:
+        from datetime import datetime, timezone
+        d = datetime.fromisoformat(str(deadline).replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) > d
+    except Exception:
+        return False
+
 RSVP_STATUSES = ["attending", "maybe", "not_sure", "not_attending"]
 INVITE_STATUSES = ["confirmed", "declined"]
 
@@ -240,12 +253,16 @@ async def submit_rsvp(token: str, body: RSVPResponse, background: BackgroundTask
     g = await db.guests.find_one({"token": token}, {"_id": 0})
     if not g:
         raise HTTPException(404, "Invitation not found.")
-    resp = {"status": body.status, "custom_answers": body.custom_answers or {}, "responded_at": now_iso()}
-    await db.guests.update_one({"id": g["id"]}, {"$set": {"response": resp, "invite_status": "responded", "updated_at": now_iso()}})
-    await notify(g["organizer_id"], "inapp", "rsvp", "New RSVP response", f"{g['name']} responded: {body.status}")
     e = await db.events.find_one({"id": g["event_id"]}, {"_id": 0})
     occ = find_occ(e, g["occurrence_id"]) or {}
     mode = occ.get("mode", "rsvp")
+    dl = (e or {}).get("deadlines") or {}
+    dkey = "invite" if mode == "invite_only" else "rsvp"
+    if _rsvp_deadline_past(dl.get(dkey)):
+        raise HTTPException(400, "The response period for this event has ended.")
+    resp = {"status": body.status, "custom_answers": body.custom_answers or {}, "responded_at": now_iso()}
+    await db.guests.update_one({"id": g["id"]}, {"$set": {"response": resp, "invite_status": "responded", "updated_at": now_iso()}})
+    await notify(g["organizer_id"], "inapp", "rsvp", "New RSVP response", f"{g['name']} responded: {body.status}")
 
     ticket_info = None
     # RSVP = free: issue a complimentary QR pass immediately, deliver in the background.

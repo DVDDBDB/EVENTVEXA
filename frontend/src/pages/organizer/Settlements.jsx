@@ -1,48 +1,92 @@
 import React, { useEffect, useState } from "react";
-import { Bank } from "@phosphor-icons/react";
-import { PageLoader, EmptyState, StatusBadge, Stat } from "../../components/shared";
-import api, { money } from "../../lib/api";
+import { Bank, ArrowRight, Clock, CheckCircle, HourglassMedium } from "@phosphor-icons/react";
+import { PageLoader, Stat, EmptyState } from "../../components/shared";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "../../components/ui/dialog";
+import { toast } from "sonner";
+import api, { money, apiErr } from "../../lib/api";
 
 export default function Settlements() {
-  const [data, setData] = useState(null);
-  useEffect(() => { api.get("/organizer/settlements").then((r) => setData(r.data)); }, []);
-  if (!data) return <PageLoader />;
+  const [s, setS] = useState(null);
+  const [amount, setAmount] = useState("");
+  const [open, setOpen] = useState(false);
+  const load = () => api.get("/organizer/settlement").then((r) => setS(r.data));
+  useEffect(() => { load(); }, []);
+
+  const request = async () => {
+    try {
+      const { data } = await api.post("/organizer/settlement/request", { amount: amount ? Number(amount) : null });
+      toast.success(data.message); setOpen(false); setAmount(""); load();
+    } catch (e) { toast.error(apiErr(e)); }
+  };
+
+  if (!s) return <PageLoader />;
 
   return (
-    <div>
-      <div className="overline mb-1">Finance</div>
-      <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">Settlements</h1>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-8 max-w-xl">
-        <Stat label="Total Settlement" value={money(data.total_settlement)} accent />
+    <div className="max-w-4xl">
+      <div className="overline mb-1">Ticket & event revenue</div>
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight">Settlement Balance</h1>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button className="rounded-full" disabled={s.available <= 0} data-testid="request-settlement-btn">
+              <Bank className="mr-1.5" /> Request settlement
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Request settlement</DialogTitle></DialogHeader>
+            <p className="text-sm text-muted-foreground">Available now: <b>{money(s.available)}</b> (events past their {s.hold_days}-day hold period). Leave blank to request the full available amount.</p>
+            <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`Max ${money(s.available)}`} className="mt-3" data-testid="settlement-amount" />
+            <DialogFooter><Button onClick={request} className="w-full rounded-full" data-testid="confirm-settlement">Submit request</Button></DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
-      {data.settlements.length === 0 ? (
-        <EmptyState icon={Bank} title="No settlements yet" subtitle="Settlements appear once your events start selling." testid="no-settlements" />
+
+      <p className="text-xs text-muted-foreground mb-4">This balance is your net ticket revenue and is kept fully separate from your prepaid Services Wallet.</p>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-8">
+        <Stat label="Net earned" value={money(s.net_total)} accent />
+        <Stat label="Available" value={money(s.available)} />
+        <Stat label="Requested" value={money(s.requested)} />
+        <Stat label="Settled" value={money(s.settled)} />
+        <Stat label="Pending" value={money(s.pending)} />
+      </div>
+
+      <div className="overline mb-3">Per-event revenue</div>
+      {s.per_event.length === 0 ? (
+        <EmptyState icon={Bank} title="No revenue yet" subtitle="Confirmed paid bookings will appear here." testid="no-revenue" />
       ) : (
-        <div className="rounded-xl border border-border bg-card overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left">
-              <tr className="[&_th]:p-3 [&_th]:font-medium [&_th]:text-muted-foreground">
-                <th>Event</th><th>Gross</th><th>Refunds</th><th>Gateway</th><th>Platform</th><th>Tax</th><th>Settlement</th><th>Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {data.settlements.map((s) => (
-                <tr key={s.event_id} className="[&_td]:p-3" data-testid={`settlement-${s.event_id}`}>
-                  <td className="font-medium">{s.event}</td>
-                  <td>{money(s.gross)}</td>
-                  <td className="text-destructive">−{money(s.refunds)}</td>
-                  <td className="text-muted-foreground">−{money(s.gateway_charges)}</td>
-                  <td className="text-muted-foreground">−{money(s.platform_charges)}</td>
-                  <td className="text-muted-foreground">−{money(s.taxes)}</td>
-                  <td className="font-semibold">{money(s.settlement)}</td>
-                  <td><StatusBadge status={s.status} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="rounded-xl border border-border bg-card divide-y divide-border mb-8">
+          {s.per_event.map((e) => (
+            <div key={e.event_id} className="flex items-center justify-between p-4" data-testid={`stl-event-${e.event_id}`}>
+              <div className="min-w-0">
+                <div className="font-medium truncate">{e.event}</div>
+                <div className="text-xs text-muted-foreground">Gross {money(e.gross)} · {e.eligible ? <span className="text-emerald-600">eligible</span> : `holds till ${e.eligible_on || "event ends"}`}</div>
+              </div>
+              <div className="text-right shrink-0"><div className="font-semibold">{money(e.net)}</div><div className="text-xs text-muted-foreground">net</div></div>
+            </div>
+          ))}
         </div>
       )}
-      <p className="text-xs text-muted-foreground mt-4">Settlement = Gross − Refunds − Gateway − Platform − Taxes.</p>
+
+      <div className="overline mb-3">Settlement history</div>
+      {s.history.length === 0 ? <p className="text-sm text-muted-foreground">No settlement requests yet.</p> : (
+        <div className="rounded-xl border border-border bg-card divide-y divide-border">
+          {s.history.map((h) => {
+            const Icon = h.status === "completed" ? CheckCircle : h.status === "processing" ? HourglassMedium : Clock;
+            return (
+              <div key={h.id} className="flex items-center justify-between p-4" data-testid={`settlement-${h.id}`}>
+                <div className="flex items-center gap-3">
+                  <Icon size={18} className={h.status === "completed" ? "text-emerald-600" : "text-amber-600"} />
+                  <div><div className="font-semibold">{money(h.amount)}</div>
+                    <div className="text-xs text-muted-foreground">{new Date(h.created_at).toLocaleDateString("en-IN")}{h.reference ? ` · Ref ${h.reference}` : ""}</div></div>
+                </div>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-muted capitalize">{h.status}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

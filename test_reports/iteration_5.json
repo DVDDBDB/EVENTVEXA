@@ -1,0 +1,65 @@
+{
+  "summary": "Phase 5 deep backend testing via new pytest suite /app/backend/tests/backend_test_phase5.py (40 tests: 39 passed, 1 failed, 1 skipped-Razorpay-throttle). Verified: (1) admin-controlled service rates — GET /api/admin/config exposes whatsapp_message/sms(0.25)/qr_ticket/marketing_campaign, PUT updates propagate live to GET /api/organizer/wallet pricing, restored after; (2) wallet analytics shape (balance/total_spent/total_added/by_service/by_event/message_count/qr_count) + exports csv(text/csv)/xlsx(PK)/pdf(%PDF) + auth gating; (3) wallet refund/payout: min ₹100 enforced, amount>balance rejected, blank payment_details rejected, only one pending request, organizer + admin queues, admin complete deducts EXACTLY the amount from wallet_balance and writes a -150 debit txn, double-complete 400, reject does NOT deduct, 404 for unknown id, organizer blocked from admin queue (403); (4) Settlement Balance: summary shape incl hold_days=3, request 400 'No settleable balance' when nothing eligible; seeded a confirmed TEST booking (₹10,000) on a past-dated event (2024-08-28, past the 3-day hold) → available>0, per_event.eligible=true with eligible_on, net<gross (fees/commission/GST deducted), over-request 400, request→admin process(processing)→admin complete(completed) with history/settled updated, double-complete 400, customer 403; FINANCIAL SEPARATION CONFIRMED — organizer wallet_balance unchanged across the whole settlement cycle and no settlement entries appear in wallet analytics by_service; (5) 7 WA/SMS templates present, clean body AI-approved + persisted + reset restores default, obvious spam body blocked with 400 by AI Policy Review, <10 chars 400, unknown type 404; (6) media upload+serve: realistic 800x450 PNG returned moderation {status: approved, labels:[event graphic,text,minimalist]} (Gemini vision genuinely working), bytes served with image/png, unsupported .exe 400, customer 403, unknown media 404; (7) deadline ENFORCEMENT: past deadlines.tickets → POST /api/bookings/quote AND /api/payments/order both 400 'Ticket sales have closed', future deadline → quote 200 with total, past deadlines.rsvp → POST /api/rsvp/{token} 400 'The response period ... has ended', deadlines persist through POST /api/organizer/events. ONE REAL DEFECT FOUND: checker category permission is NOT enforced at the API level (see backend_issues).",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/checkin/scan",
+        "issue": "Checker category restriction is never applied. A checker created with category_names=['VIP'] successfully scanned a 'Guest Pass' ticket (HTTP 200, 'Access granted') and the ticket WAS redeemed (checked_in=true). Expected 403 with detail.code='CATEGORY_NOT_AUTHORIZED'. Root cause: routes_checkin.checker_scan reads checker.get('id'), but core.create_checker_token builds the JWT payload with key 'sub' (not 'id'), so the condition `if checker.get('id') and checker['id'] != 'shared'` is always False → allowed_cats stays None → perform_scan skips the category guard. Fix: cid = checker.get('sub') or checker.get('id'); if cid and cid != 'shared': load db.checkers doc. (perform_scan itself is correct — proven by TestPerformScanUnit which raises 403 CATEGORY_NOT_AUTHORIZED and leaves the ticket un-redeemed when allowed_categories is passed.)",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "PUT /api/organizer/events/{id}",
+        "issue": "Destructive partial update: _norm_event has no field-level merge for title/occurrences — a PUT body that omits them sets title='Untitled Event' and rebuilds occurrences from data['shows'] or [{}], wiping all ticket categories/checkpoints of a live event. Tests had to bypass this endpoint (used DB $set) to avoid destroying seeded events. Should merge with the existing doc or reject partial payloads."
+      },
+      {
+        "endpoint": "POST /api/admin/wallet-refunds/{id}/complete",
+        "issue": "Balance check and wallet_service.debit are not atomic (read-then-$inc). Concurrent spend + payout can drive wallet_balance negative. Use a conditional update ({wallet_balance: {$gte: amount}}) or a Mongo transaction."
+      },
+      {
+        "endpoint": "POST /api/admin/settlements/{id}/complete",
+        "issue": "Admin can complete a settlement directly without process, and completion does not re-validate the amount against currently eligible balance (state changes after request). Also no reject/cancel endpoint exists for settlements (wallet refunds have one) — organizer requests can only move forward."
+      },
+      {
+        "endpoint": "POST /api/media/upload",
+        "issue": "Gemini image moderation fails open on API errors (verified: a valid tiny 16x16 PNG made Gemini return 400 'Unable to process input image' and the upload was accepted with moderation skipped). Acceptable per stated design, but the response returned moderation {status: approved} for a skipped check — consider status='skipped' so callers can tell the difference."
+      },
+      {
+        "endpoint": "POST /api/payments/order",
+        "issue": "Razorpay TEST keys throttle: one order-creation attempt returned 503 'gateway busy' (test skipped). Pre-existing/known environment limitation, not a code defect."
+      }
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/backend_test_phase5.py",
+    "/app/backend/tests/verify_p5_imgmod.py",
+    "/app/test_reports/pytest/pytest_phase5.xml"
+  ],
+  "action_items": [
+    "FIX (CRITICAL): routes_checkin.checker_scan must resolve the checker id from the JWT 'sub' claim (checker.get('sub')) before loading category_names; today category restrictions are silently ignored and unauthorized tickets get redeemed. Consider also putting category_names directly in create_checker_token.",
+    "Make PUT /api/organizer/events/{id} non-destructive for partial payloads (merge title/occurrences with the existing event).",
+    "Make wallet payout debit atomic (conditional $inc) to prevent negative wallet_balance under concurrency.",
+    "Add a settlement reject/cancel endpoint and re-validate the amount at completion time.",
+    "Distinguish moderation status 'skipped' from 'approved' when Gemini vision errors out."
+  ],
+  "critical_code_review_comments": [
+    "routes_checkin.py:145 — `if checker.get('id') and checker['id'] != 'shared'` can never be true: core.create_checker_token emits 'sub'. This is the exact cause of the category-enforcement bypass.",
+    "routes_organizer.py:_norm_event — no merge semantics; partial PUTs silently destroy event data (title/occurrences/ticket categories).",
+    "routes_finance.py:_settlement_summary loads up to 8000 bookings for all organizer events into memory on every GET; move the fee math into an aggregation pipeline before scale.",
+    "routes_finance.py — 'pending' is computed from net_total (all events, incl. events still under hold) while 'available' uses eligible_net; make sure the UI labels these differently or organizers will read 'pending' as withdrawable.",
+    "wallet_service.charge/debit — $inc on balance plus a separate txn insert is not transactional; a failed insert leaves an unlogged balance change (carried over from Phase 4 review)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test_phase5.py",
+    "/app/backend/tests/verify_p5_imgmod.py"
+  ],
+  "success_rate": {"backend": "97.5% (39/40 executed passed; 1 CRITICAL failure, 1 skipped due to Razorpay throttling)", "frontend": "N/A — frontend testing explicitly skipped per request"},
+  "seed_data_creation": "Temporary only, all cleaned up in a session fixture: 1 confirmed booking TEST_bkg_p5 (₹10,000) on evt_2a302b828b7f4070bc4d1a96e30176dd for settlement eligibility; wallet refund requests + settlements (deleted); 3 TEST checkers testchk_* (deleted); 1 TEST_P5 draft event (deleted); 2 media docs (deleted). Verified post-run state: organizer wallet_balance back to 500.0, service_pricing back to {0.5, 0.25, 2.0, 500.0}, all seeded tickets reset to checked_in=false/scans=[], all event deadlines cleared, 0 leftover refunds/settlements/bookings/checkers/test events.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Admin jaineel014@gmail.com / Admin@12345; Organizer organizer@eventra.example / Organizer@123; Customer customer@eventra.example / Customer@123 (from /app/memory/test_credentials.md — file present and valid).",
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/backend_test_phase5.py -v -n 0 (MUST use -n 0: the suite mutates shared preview state — config rates, wallet balance, event deadlines, seeded tickets — so xdist parallelism races). Constants at the top of the file pin the seeded fixtures: PAST_EVENT=evt_2a302b828b7f4070bc4d1a96e30176dd (2024 date, settlement-eligible), FUTURE_EVENT/OCC/CAT = Arijit India Tour (0 sold, used for quote/order + deadline tests), RSVP_EVENT = Aarav's Birthday (has 3 valid 'Guest Pass' tickets + a guest token, used for checker + RSVP-deadline tests). Deadline tests set event.deadlines directly in Mongo on purpose — do NOT use PUT /api/organizer/events for partial updates, it wipes the event. After the checker-id fix, TestCheckerCategories::test_unauthorized_category_blocked_and_ticket_not_redeemed should turn green; also re-run TestPerformScanUnit. Razorpay order creation is throttled — space out /payments/order calls and expect occasional 503.",
+  "rca_of_the_issue": "Checker category enforcement bypass: core.create_checker_token(...) writes the checker id under the JWT claim 'sub', while routes_checkin.checker_scan looks it up as checker.get('id'). The guard `if checker.get('id') and checker['id'] != 'shared'` therefore never executes, allowed_cats remains None, and perform_scan's category check (`if allowed_categories and ticket.category not in allowed_categories`) is skipped entirely. Reproduction: POST /api/organizer/checkers {event_ids:[evt_933750ff...], category_names:['VIP']} → POST /api/checkin/login {mode:'staff',email,pin} → POST /api/checkin/scan with a 'Guest Pass' ticket code → HTTP 200 'Access granted' and the ticket is marked checked_in (expected 403 CATEGORY_NOT_AUTHORIZED, ticket untouched). Isolation proof: calling routes_checkin.perform_scan(event, code, cp, 'unit', None, ['VIP']) in-process raises HTTPException 403 with detail.code CATEGORY_NOT_AUTHORIZED and leaves the ticket un-redeemed, and core.decode_token(create_checker_token(...)) shows payload['sub'] set with no 'id' key. Mitigation: read checker.get('sub') (with an 'id' fallback) in checker_scan, or embed category_names in the checker JWT."
+}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import * as Pi from "@phosphor-icons/react";
 import { PageLoader, StatusBadge } from "../../components/shared";
 import { Button } from "../../components/ui/button";
@@ -19,19 +20,18 @@ function priceLabel(s) {
 }
 
 export default function Services() {
+  const navigate = useNavigate();
   const [services, setServices] = useState([]);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [buying, setBuying] = useState("");
 
   const load = () => Promise.all([api.get("/services"), api.get("/organizer/service-orders")])
     .then(([s, o]) => { setServices(s.data); setOrders(o.data.orders); }).finally(() => setLoading(false));
   useEffect(() => { load(); }, []);
 
-  const buy = async (s) => {
-    setBuying(s.id);
-    try { await api.post("/organizer/service-orders", { service_ids: [s.id] }); toast.success(`${s.name} purchased & activated.`); load(); }
-    catch (e) { toast.error(apiErr(e)); } finally { setBuying(""); }
+  const inquire = (s) => {
+    const params = new URLSearchParams({ service: s.name, inquiry_type: "service_inquiry", service_id: s.id });
+    navigate(`/organizer/support?${params.toString()}`);
   };
 
   if (loading) return <PageLoader />;
@@ -62,7 +62,7 @@ export default function Services() {
                       <p className="text-sm text-muted-foreground mt-1 flex-1">{s.short_description}</p>
                       <div className="mt-4 flex items-center justify-between">
                         <div className="font-heading font-semibold">{priceLabel(s)}<div className="text-xs text-muted-foreground font-normal">+ {s.gst_percent}% GST</div></div>
-                        <Button size="sm" onClick={() => buy(s)} disabled={buying === s.id} className="rounded-full" data-testid={`buy-${s.id}`}>{buying === s.id ? "…" : "Buy"}</Button>
+                        <Button size="sm" onClick={() => inquire(s)} className="rounded-full" data-testid={`inquire-${s.id}`}><Pi.ChatCircleText size={15} className="mr-1" /> Inquire</Button>
                       </div>
                     </div>
                   );

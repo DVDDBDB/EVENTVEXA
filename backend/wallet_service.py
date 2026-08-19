@@ -40,6 +40,16 @@ async def credit(user_id: str, amount: float, reason: str, meta=None):
     return await _log(user_id, "credit", amount, bal, reason, meta)
 
 
+async def debit(user_id: str, amount: float, reason: str, meta=None):
+    amount = round(float(amount), 2)
+    res = await db.users.update_one({"id": user_id, "wallet_balance": {"$gte": amount}},
+                                    {"$inc": {"wallet_balance": -amount}})
+    if res.modified_count == 0:
+        raise HTTPException(400, "Insufficient wallet balance for this payout.")
+    bal = await get_balance(user_id)
+    return await _log(user_id, "debit", -amount, bal, reason, meta)
+
+
 async def charge(user_id: str, unit_key: str, units: int, reason: str, meta=None, enforce: bool = True):
     """Deduct `units` × per-unit price for `unit_key`. Raises 402 when balance is
     low and `enforce` is True; otherwise returns without charging."""
@@ -48,14 +58,15 @@ async def charge(user_id: str, unit_key: str, units: int, reason: str, meta=None
     amount = round(rate * int(units or 0), 2)
     if amount <= 0:
         return {"charged": False, "amount": 0.0, "balance": await get_balance(user_id)}
-    bal = await get_balance(user_id)
-    if bal < amount:
+    res = await db.users.update_one({"id": user_id, "wallet_balance": {"$gte": amount}},
+                                    {"$inc": {"wallet_balance": -amount}})
+    if res.modified_count == 0:
+        bal = await get_balance(user_id)
         if enforce:
             raise HTTPException(402, f"Insufficient wallet balance. This action needs ₹{amount:.2f} "
                                      f"but your Services Wallet has ₹{bal:.2f}. Please recharge to continue.")
         return {"charged": False, "amount": amount, "balance": bal, "insufficient": True}
-    await db.users.update_one({"id": user_id}, {"$inc": {"wallet_balance": -amount}})
-    new_bal = round(bal - amount, 2)
+    new_bal = await get_balance(user_id)
     tx = await _log(user_id, "debit", -amount, new_bal, reason,
                     {**(meta or {}), "unit_key": unit_key, "units": int(units), "rate": rate})
     return {"charged": True, "amount": amount, "balance": new_bal, "tx": tx}

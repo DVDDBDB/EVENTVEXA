@@ -26,7 +26,7 @@ def _extract_code(raw: str) -> str:
 
 
 async def perform_scan(event: dict, raw_code: str, checkpoint_id: str, scanner: str,
-                       allowed_checkpoints=None):
+                       allowed_checkpoints=None, allowed_categories=None):
     """Core scan validation, shared by checker + organizer scanning."""
     code = _extract_code(raw_code)
     checkpoints = {c["id"]: c for c in event.get("checkpoints", [])}
@@ -43,6 +43,15 @@ async def perform_scan(event: dict, raw_code: str, checkpoint_id: str, scanner: 
         raise HTTPException(400, "This ticket is for a different event.")
     if ticket["status"] != "valid":
         raise HTTPException(400, f"Ticket is {ticket['status']}. Entry denied.")
+
+    if allowed_categories and ticket.get("category") not in allowed_categories:
+        permitted = [checkpoints[c]["name"] for c in (ticket.get("checkpoint_ids") or []) if c in checkpoints]
+        raise HTTPException(403, detail={
+            "code": "CATEGORY_NOT_AUTHORIZED",
+            "message": f"WRONG CHECKPOINT / CATEGORY NOT AUTHORIZED — you cannot scan '{ticket.get('category')}' tickets here.",
+            "ticket_category": ticket.get("category"),
+            "permitted_access": permitted or [c["name"] for c in event.get("checkpoints", [])],
+            "inclusions": ticket.get("inclusions") or []})
 
     allowed = ticket.get("checkpoint_ids") or []
     if allowed and checkpoint_id not in allowed:
@@ -132,7 +141,13 @@ async def checker_scan(body: ScanBody, checker=Depends(get_current_checker)):
     if not event:
         raise HTTPException(404, "Event not found.")
     allowed_cp = checker.get("checkpoint_ids") or None
-    return await perform_scan(event, body.code, body.checkpoint_id, checker.get("name", "checker"), allowed_cp)
+    allowed_cats = None
+    cid = checker.get("sub") or checker.get("id")
+    if cid and cid != "shared":
+        cdoc = await db.checkers.find_one({"id": cid}, {"_id": 0, "category_names": 1})
+        allowed_cats = (cdoc or {}).get("category_names") or None
+    return await perform_scan(event, body.code, body.checkpoint_id, checker.get("name", "checker"),
+                              allowed_cp, allowed_cats)
 
 
 @router.get("/checkin/stats")

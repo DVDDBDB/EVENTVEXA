@@ -157,9 +157,12 @@ DEFAULT_CONFIG = {
     "login": {"max_attempts": 5, "lockout_minutes": 15},
     "service_pricing": {
         "whatsapp_message": 0.5,
+        "sms": 0.25,
         "qr_ticket": 2.0,
         "marketing_campaign": 500.0,
     },
+    "settlement": {"hold_days": 3, "auto_eligible": True},
+    "wallet_refund": {"enabled": True, "min_amount": 100},
     "booking_fee_label": "Convenience Fee",
     "brand_name": "Eventra",
 }

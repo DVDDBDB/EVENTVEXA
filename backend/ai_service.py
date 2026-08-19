@@ -402,3 +402,43 @@ async def attendee_insights(query, attendees, session_id):
               '"names":[matching attendee names, max 50], "count": integer count of matches}.')
     data = await _json_complete(session_id, system, prompt)
     return data or {"answer": "I couldn't analyze that just now — please try again.", "names": [], "count": 0}
+
+
+async def moderate_image(data: bytes, content_type: str, session_id: str):
+    """Best-effort Gemini vision moderation. Fails open (approved) on any error."""
+    import base64
+    import re as _re
+    import json as _json
+    try:
+        from emergentintegrations.llm.chat import ImageContent
+        b64 = base64.b64encode(data).decode()
+        system = ("You are an image safety moderator for a public events platform. Flag ONLY: nudity, explicit "
+                  "sexual content, graphic violence/gore, hate symbols, or clearly illegal content. Event "
+                  "posters, crowds, concerts, food, venues, people dressed normally are all fine. Strict JSON only.")
+        chat = _chat(session_id, system)
+        msg = UserMessage(text='Assess this image for an event listing. Return JSON '
+                               '{"approved": true|false, "reason": short reason if not approved, "labels":[short tags]}.',
+                          file_contents=[ImageContent(image_base64=b64)])
+        resp = await chat.send_message(msg)
+        txt = resp if isinstance(resp, str) else str(resp)
+        m = _re.search(r"\{.*\}", txt, _re.S)
+        parsed = _json.loads(m.group(0)) if m else None
+        if not parsed:
+            return {"status": "approved", "reason": None}
+        approved = bool(parsed.get("approved", True))
+        return {"status": "approved" if approved else "rejected",
+                "reason": parsed.get("reason"), "labels": parsed.get("labels", [])}
+    except Exception as e:
+        logger.warning(f"image moderation skipped: {e}")
+        return {"status": "skipped", "reason": None}
+
+
+async def suggest_deadlines(title, mode, dates, session_id):
+    system = ("You advise event organizers on sensible cut-off deadlines. Output strict JSON only.")
+    prompt = (f'Event "{title}" (mode: {mode}) happening on dates {dates}. Suggest cut-off timing in HOURS '
+              'before the event start for each relevant workflow. Return JSON '
+              '{"tickets_hours_before": int, "rsvp_hours_before": int, "invite_hours_before": int, '
+              '"approval_hours_before": int, "rationale": one short line}.')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"tickets_hours_before": 2, "rsvp_hours_before": 24, "invite_hours_before": 24,
+                    "approval_hours_before": 48, "rationale": "Sensible defaults."}

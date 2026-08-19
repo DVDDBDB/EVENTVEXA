@@ -14,15 +14,27 @@ import ai_service
 router = APIRouter()
 
 DEFAULT_TEMPLATES = {
-    "booking": {"label": "Booking confirmation",
-                "body": "Hi {name}, your booking for {event} is confirmed 🎉 {tickets} ticket(s). View your QR pass: {link}",
-                "variables": ["name", "event", "tickets", "link"]},
-    "invite": {"label": "Event invitation",
-               "body": "Hi {name}, you're invited to {event} on {date} at {venue}. Tap to RSVP: {link}",
-               "variables": ["name", "event", "date", "venue", "link"]},
-    "reminder": {"label": "Event reminder",
-                 "body": "Reminder: {event} is tomorrow at {time}, {venue}. See you there! Details: {link}",
-                 "variables": ["name", "event", "time", "venue", "link"]},
+    "booking_confirmation": {"label": "Booking confirmation", "channel": "both",
+        "body": "Hi {name}, your booking for {event} is confirmed 🎉 {tickets} ticket(s). Your QR pass: {link}",
+        "variables": ["name", "event", "tickets", "link"]},
+    "qr_issued": {"label": "Ticket / QR issued", "channel": "both",
+        "body": "Hi {name}, your entry QR for {event} is ready. Show it at the gate: {link}",
+        "variables": ["name", "event", "link"]},
+    "booking_modified": {"label": "Booking modification", "channel": "both",
+        "body": "Hi {name}, your booking for {event} was updated. Latest details: {link}",
+        "variables": ["name", "event", "link"]},
+    "event_modified": {"label": "Event modification", "channel": "both",
+        "body": "Update for {event}: {change}. See full details: {link}",
+        "variables": ["name", "event", "change", "link"]},
+    "reminder": {"label": "Event reminder", "channel": "both",
+        "body": "Reminder: {event} is on {date} at {time}, {venue}. See you there! {link}",
+        "variables": ["name", "event", "date", "time", "venue", "link"]},
+    "cancellation": {"label": "Cancellation", "channel": "both",
+        "body": "Hi {name}, we're sorry — {event} has been cancelled. Refund details: {link}",
+        "variables": ["name", "event", "link"]},
+    "refund": {"label": "Refund / payment communication", "channel": "both",
+        "body": "Hi {name}, your refund of {amount} for {event} has been initiated. Ref: {reference}.",
+        "variables": ["name", "event", "amount", "reference"]},
 }
 
 

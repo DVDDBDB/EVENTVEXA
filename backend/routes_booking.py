@@ -21,6 +21,19 @@ router = APIRouter()
 logger = logging.getLogger("eventra.booking")
 
 
+def _deadline_past(deadline):
+    if not deadline:
+        return False
+    try:
+        from datetime import timezone
+        d = datetime.fromisoformat(str(deadline).replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) > d
+    except Exception:
+        return False
+
+
 class QuoteItem(BaseModel):
     category_id: str
     qty: int
@@ -76,6 +89,9 @@ async def _compute(body, user, cfg):
     event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
     if not event or event["status"] != "published":
         raise HTTPException(404, "Event not available for booking.")
+    dl = (event.get("deadlines") or {}).get("tickets")
+    if _deadline_past(dl):
+        raise HTTPException(400, "Ticket sales have closed for this event.")
     occ = find_occ(event, body.occurrence_id)
     if not occ or occ.get("status") == "cancelled":
         raise HTTPException(404, "This show is not available for booking.")

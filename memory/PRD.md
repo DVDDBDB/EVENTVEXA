@@ -72,6 +72,29 @@ Backend fully verified: 33/33 pytest passed (`/app/backend/tests/backend_test_ph
 - **Clickable Help/Support** (`Support.jsx`): WhatsApp (wa.me)/Call (tel:)/Email (mailto:) channels now tappable with context (user name, role, email) pre-filled.
 - Tech: added `openpyxl`. Seed bumped to `phase4-v1` (events get `moderation_status=approved`; demo org gets ₹500 wallet + verified mobile).
 
+## Phase 5 — Organizer Operations, Financial Separation & Media (2026-06)
+Backend deep-tested: 47/48 checks passed (pytest `backend_test_phase5.py` 39/40 + checker-fix suite 8/8; 1 skip = Razorpay throttle). Frontend compiles clean; UI automation still blocked by preview edge bot-detection (verified server-side).
+
+**FINANCIAL SEPARATION (verified):** `wallet_balance` (prepaid Services Wallet) and `settlements` ledger (ticket revenue) are fully independent — settlement actions never touch the wallet, and wallet refunds never touch revenue.
+
+- **Admin-controlled service rates** (`core.py` `service_pricing`: whatsapp_message ₹0.5, sms ₹0.25, qr_ticket ₹2, marketing_campaign ₹500) — edited in `AdminFinance` → Service Rates, shown live to organizers. Never hard-coded.
+- **Services Wallet** (`routes_finance.py`, `Wallet.jsx`): balance, recharge (Razorpay), usage analytics (by service, by event, msg/QR counts), full transaction ledger with recipient detail, CSV/XLSX/PDF export, and **wallet refund/payout request** (min ₹100) → admin review → complete (atomic conditional debit).
+- **Settlement Balance** (`routes_finance.py`, `Settlements.jsx`): gross/net/settled/requested/pending/available + per-event eligibility (event date + 3-day hold), request → admin process → complete/reject with payment reference + audit + email.
+- **Media** (`media_storage.py`, `routes_media.py`, `EventEditor.jsx MediaManager`, `EventDetail` gallery): device upload of multiple images/videos to Emergent object storage, reorder/delete, set cover, responsive customer gallery, Gemini-vision image moderation (fail-open → status `skipped`).
+- **Become an Organizer** (`BecomeOrganizer.jsx`, `/become-organizer`): feature landing → "Sign up as an Organizer". Landing links updated.
+- **Messaging** (`Messaging.jsx`, moved out of Wallet): 7 default WhatsApp/SMS templates (booking_confirmation, qr_issued, booking_modified, event_modified, reminder, cancellation, refund) with AI Policy Review on save (Approved/blocked + reason).
+- **Services → Inquire** (`Services.jsx`): "Buy" removed; "Inquire" opens Help & Support prefilled with organizer/event/service/inquiry-type (`Support.jsx` reads query params, opens ticket + clickable WhatsApp/Call/Email).
+- **Deadlines** (`_norm_event` + booking/RSVP enforcement + catalog `closed` flags): configurable ticket-sales / RSVP / invite / approval cut-offs; after deadline the action closes (EventDetail shows Closed), confirmed bookings preserved.
+- **Checker category permissions** (`routes_checkin.perform_scan`, `AccessControl.jsx`): per-category scan authorization, backend-enforced — unauthorized category → 403 `CATEGORY_NOT_AUTHORIZED` (ticket NOT redeemed) with permitted checkpoint + inclusions. Default = all categories.
+- **Invitees**: "Attendees" renamed to "Invitees" (nav + page); covers public/RSVP/invite/approval with filters + CSV/XLSX/PDF export.
+- **AI** (`ai_service.py`): image moderation, template policy review, onboarding review, event moderation, attendee insights, deadline suggestions.
+- Added `openpyxl`. New collections: `media`, `wallet_transactions`, `wallet_refunds`, `settlements`, `wa_templates`.
+
+## Known follow-ups (P2, non-blocking)
+- `PUT /api/organizer/events/{id}` is destructive on partial payloads (editor always sends full doc, so fine in practice) — add merge semantics.
+- `_settlement_summary` loads bookings in memory; move to aggregation before scale.
+- Wallet balance change + txn insert not in one Mongo transaction (balance deduction itself is now atomic).
+
 ## MOCKED / SIMULATED (highlight)
 - Payments: **Razorpay integrated** (test keys) for ticket booking + wallet recharge; go-live needs live keys.
 - WhatsApp: **simulated + logged** unless Twilio creds provided; wallet is STILL charged per message (by design, demo).

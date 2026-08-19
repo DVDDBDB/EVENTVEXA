@@ -237,6 +237,9 @@ def _norm_event(data, organizer_id, existing=None):
         "title": data.get("title", "Untitled Event"), "description": data.get("description", ""),
         "highlights": data.get("highlights", []), "banner": data.get("banner"),
         "images": data.get("images", []), "video": data.get("video"),
+        "gallery": data.get("gallery", (existing or {}).get("gallery", [])),
+        "cover": data.get("cover", (existing or {}).get("cover")),
+        "deadlines": data.get("deadlines", (existing or {}).get("deadlines", {})),
         "genre": data.get("genre"), "category": data.get("category"),
         "age_restriction": data.get("age_restriction"), "terms": data.get("terms"),
         "faqs": data.get("faqs", []), "refund_policy": data.get("refund_policy"),
@@ -420,6 +423,7 @@ class CheckerBody(BaseModel):
     pin: str
     event_ids: List[str] = []
     checkpoint_ids: List[str] = []
+    category_names: List[str] = []
 
 
 @router.get("/organizer/checkers")
@@ -437,7 +441,8 @@ async def create_checker(body: CheckerBody, user=Depends(require_roles("organize
         raise HTTPException(400, "Assign the checker to at least one of your events.")
     c = {"id": gen_id("chk_"), "organizer_id": user["id"], "name": body.name.strip(),
          "email": body.email.lower().strip(), "pin": body.pin.strip(), "event_ids": valid_ids,
-         "checkpoint_ids": body.checkpoint_ids, "active": True, "created_by": "organizer",
+         "checkpoint_ids": body.checkpoint_ids, "category_names": body.category_names,
+         "active": True, "created_by": "organizer",
          "created_at": now_iso(), "updated_at": now_iso()}
     await db.checkers.insert_one(dict(c))
     await audit_log(user["id"], "checker.created", "checker", c["id"])

@@ -57,7 +57,7 @@ export default function Landing() {
                   <Link to="/login">Explore events <ArrowRight className="ml-2" /></Link>
                 </Button>
                 <Button asChild size="lg" variant="outline" className="rounded-full h-12 px-7 border-foreground/20" data-testid="hero-organizer">
-                  <Link to="/login?mode=register&role=organizer">Become an organizer</Link>
+                  <Link to="/become-organizer">Become an organizer</Link>
                 </Button>
               </div>
               <div className="mt-10 flex flex-wrap gap-6 text-sm text-muted-foreground">
@@ -90,7 +90,7 @@ export default function Landing() {
               <h3 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight">Ready to sell out your next event?</h3>
               <p className="text-background/70 mt-3">Onboard in minutes, publish with AI, and let the Organizer Copilot grow your sales.</p>
               <Button asChild size="lg" className="mt-6 rounded-full h-12 px-7" data-testid="cta-organizer">
-                <Link to="/login?mode=register&role=organizer">Start organizing <ArrowRight className="ml-2" /></Link>
+                <Link to="/become-organizer">Start organizing <ArrowRight className="ml-2" /></Link>
               </Button>
             </div>
           </div>

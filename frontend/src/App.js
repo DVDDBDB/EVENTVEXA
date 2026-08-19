@@ -8,6 +8,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 
 // public
 import Landing from "./pages/Landing";
+import BecomeOrganizer from "./pages/BecomeOrganizer";
 import AuthPage from "./pages/AuthPage";
 import AuthCallback from "./pages/AuthCallback";
 import LegalPage from "./pages/LegalPage";
@@ -45,6 +46,7 @@ import Coupons from "./pages/organizer/Coupons";
 import Guests from "./pages/organizer/Guests";
 import Wallet from "./pages/organizer/Wallet";
 import Attendees from "./pages/organizer/Attendees";
+import Messaging from "./pages/organizer/Messaging";
 
 // admin
 import AdminLayout from "./pages/admin/AdminLayout";
@@ -77,6 +79,7 @@ function AppRouter() {
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
+      <Route path="/become-organizer" element={<BecomeOrganizer />} />
       <Route path="/login" element={<AuthPage />} />
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/legal/:slug" element={<LegalPage />} />
@@ -107,6 +110,7 @@ function AppRouter() {
         <Route path="coupons" element={<Coupons />} />
         <Route path="guests" element={<Guests />} />
         <Route path="attendees" element={<Attendees />} />
+        <Route path="messaging" element={<Messaging />} />
         <Route path="wallet" element={<Wallet />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="services" element={<Services />} />

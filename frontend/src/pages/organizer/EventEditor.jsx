@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { Sparkle, Plus, Trash, UploadSimple, FloppyDisk, Eye, ArrowLeft, ShieldCheck, MapPinLine } from "@phosphor-icons/react";
+import { Sparkle, Plus, Trash, UploadSimple, FloppyDisk, Eye, ArrowLeft, ShieldCheck, MapPinLine, Image as ImageIcon, FilmSlate, Star, Clock } from "@phosphor-icons/react";
 import { PageLoader, SmartImage } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -9,7 +9,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { Switch } from "../../components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { toast } from "sonner";
-import api, { apiErr } from "../../lib/api";
+import api, { API, TOKEN_KEY, apiErr } from "../../lib/api";
 import { useConfig } from "../../lib/useConfig";
 
 const TYPES = ["Early Bird", "Regular", "VIP", "Group"];
@@ -27,8 +27,84 @@ const newOcc = (cpIds) => ({ id: uid("occ_"), city: "", venue: "", map_link: "",
 const blank = () => {
   const cp = { id: uid("cp_"), name: "Entry" };
   return { title: "", description: "", banner: "", genre: "", age_restriction: "All ages", terms: "",
-    highlights: [], tags: [], images: [], checkpoints: [cp], occurrences: [newOcc([cp.id])] };
+    highlights: [], tags: [], images: [], gallery: [], deadlines: {}, checkpoints: [cp], occurrences: [newOcc([cp.id])] };
 };
+
+const DEADLINE_FIELDS = [
+  ["tickets", "Ticket sales close"],
+  ["rsvp", "RSVP response deadline"],
+  ["invite", "Invite-only confirmation deadline"],
+  ["approval", "Approval request deadline"],
+];
+
+async function uploadFile(file) {
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await fetch(`${API}/media/upload`, {
+    method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY)}` }, body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Upload failed");
+  return data;
+}
+
+function MediaManager({ gallery, banner, onChange, onCover }) {
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef();
+  const pick = () => inputRef.current?.click();
+  const onFiles = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setBusy(true);
+    try {
+      const uploaded = [];
+      for (const f of files) {
+        try { const m = await uploadFile(f); uploaded.push({ id: m.id, url: m.url, kind: m.kind }); }
+        catch (err) { toast.error(`${f.name}: ${err.message}`); }
+      }
+      if (uploaded.length) {
+        const next = [...(gallery || []), ...uploaded];
+        onChange(next);
+        if (!banner && uploaded[0].kind === "image") onCover(uploaded[0].url);
+        toast.success(`${uploaded.length} file(s) uploaded.`);
+      }
+    } finally { setBusy(false); e.target.value = ""; }
+  };
+  const remove = (i) => onChange((gallery || []).filter((_, j) => j !== i));
+  const move = (i, dir) => {
+    const arr = [...(gallery || [])]; const j = i + dir;
+    if (j < 0 || j >= arr.length) return;
+    [arr[i], arr[j]] = [arr[j], arr[i]]; onChange(arr);
+  };
+  return (
+    <div>
+      <input ref={inputRef} type="file" accept="image/*,video/*" multiple hidden onChange={onFiles} data-testid="media-input" />
+      <Button size="sm" variant="outline" onClick={pick} disabled={busy} className="rounded-full" data-testid="upload-media-btn">
+        <UploadSimple size={14} className="mr-1" /> {busy ? "Uploading…" : "Upload images / videos"}
+      </Button>
+      <p className="text-xs text-muted-foreground mt-2">From your device · multiple files · JPG/PNG/WEBP or MP4/WEBM/MOV. AI checks images before publishing.</p>
+      {(gallery || []).length > 0 && (
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-3">
+          {gallery.map((m, i) => (
+            <div key={m.id || i} className="relative group rounded-lg overflow-hidden border border-border aspect-video bg-muted" data-testid={`media-${i}`}>
+              {m.kind === "video"
+                ? <video src={`${API.replace('/api','')}${m.url}`} className="w-full h-full object-cover" muted />
+                : <img src={`${API.replace('/api','')}${m.url}`} alt="" className="w-full h-full object-cover" />}
+              {banner === m.url && <span className="absolute top-1 left-1 text-[10px] bg-primary text-white px-1.5 py-0.5 rounded-full flex items-center gap-0.5"><Star size={9} weight="fill" /> Cover</span>}
+              {m.kind === "video" && <span className="absolute top-1 left-1 text-[10px] bg-black/60 text-white px-1.5 py-0.5 rounded-full"><FilmSlate size={10} /></span>}
+              <div className="absolute inset-x-0 bottom-0 flex justify-between bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
+                <button onClick={() => move(i, -1)} className="text-white text-xs px-1.5" title="Move left">‹</button>
+                {m.kind === "image" && <button onClick={() => onCover(m.url)} className="text-white text-[10px] px-1" data-testid={`set-cover-${i}`}>Cover</button>}
+                <button onClick={() => remove(i)} className="text-white px-1.5" data-testid={`del-media-${i}`}><Trash size={12} /></button>
+                <button onClick={() => move(i, 1)} className="text-white text-xs px-1.5" title="Move right">›</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function EventEditor() {
   const { id } = useParams();
@@ -127,11 +203,31 @@ export default function EventEditor() {
 
       <div className="space-y-5">
         <div className="rounded-xl border border-border bg-card p-5">
-          <Label className="mb-2 block">Banner image</Label>
-          {ev.banner && <div className="mb-3 max-w-md"><SmartImage src={ev.banner} alt="banner" ratio="video" /></div>}
-          <Input value={ev.banner || ""} onChange={(e) => set("banner", e.target.value)} placeholder="Image URL" data-testid="ev-banner" />
-          <div className="flex gap-2 mt-3">
-            {PRESETS.map((p) => <button key={p} onClick={() => set("banner", p)} className="w-16 h-10 rounded overflow-hidden border border-border btn-press"><img src={p} alt="" className="w-full h-full object-cover" /></button>)}
+          <Label className="mb-2 block flex items-center gap-2"><ImageIcon size={18} className="text-primary" /> Event media (images & videos)</Label>
+          {ev.banner && <div className="mb-3 max-w-md"><SmartImage src={ev.banner.startsWith("http") ? ev.banner : `${API.replace('/api','')}${ev.banner}`} alt="cover" ratio="video" /></div>}
+          <MediaManager gallery={ev.gallery} banner={ev.banner}
+            onChange={(g) => set("gallery", g)} onCover={(url) => set("banner", url)} />
+          <div className="mt-4">
+            <Label className="mb-1.5 block text-xs">Or paste a cover image URL</Label>
+            <Input value={ev.banner && ev.banner.startsWith("http") ? ev.banner : ""} onChange={(e) => set("banner", e.target.value)} placeholder="https://…" data-testid="ev-banner" />
+            <div className="flex gap-2 mt-2">
+              {PRESETS.map((p) => <button key={p} onClick={() => set("banner", p)} className="w-16 h-10 rounded overflow-hidden border border-border btn-press"><img src={p} alt="" className="w-full h-full object-cover" /></button>)}
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-5">
+          <Label className="mb-1 block flex items-center gap-2"><Clock size={18} className="text-primary" /> Closing deadlines (optional)</Label>
+          <p className="text-xs text-muted-foreground mb-3">After a deadline passes, that action closes for customers/invitees; confirmed bookings are preserved.</p>
+          <div className="grid sm:grid-cols-2 gap-3">
+            {DEADLINE_FIELDS.map(([k, label]) => (
+              <div key={k}>
+                <Label className="mb-1 block text-xs">{label}</Label>
+                <Input type="datetime-local" value={(ev.deadlines || {})[k] ? String(ev.deadlines[k]).slice(0, 16) : ""}
+                  onChange={(e) => set("deadlines", { ...(ev.deadlines || {}), [k]: e.target.value ? new Date(e.target.value).toISOString() : "" })}
+                  data-testid={`deadline-${k}`} />
+              </div>
+            ))}
           </div>
         </div>
 

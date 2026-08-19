@@ -8,6 +8,19 @@ from event_utils import event_card, public_event, public_occs, occs
 router = APIRouter()
 
 
+def _dl_past(deadline):
+    if not deadline:
+        return False
+    try:
+        from datetime import datetime, timezone
+        d = datetime.fromisoformat(str(deadline).replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) > d
+    except Exception:
+        return False
+
+
 def _date_range(kind, frm=None, to=None):
     today = date.today()
     if kind == "today":
@@ -140,6 +153,11 @@ async def event_detail(event_id: str, user=Depends(get_optional_user)):
     out["organizer_name"] = (org or {}).get("name") if org else None
     out["rating"] = {"average": e.get("rating_avg", 0), "count": e.get("rating_count", 0)}
     out["on_sale"] = any(o.get("on_sale", True) for o in out["occurrences"])
+    out["gallery"] = e.get("gallery", [])
+    out["cover"] = e.get("cover")
+    dl = e.get("deadlines") or {}
+    out["deadlines"] = dl
+    out["closed"] = {k: _dl_past(v) for k, v in dl.items()}
     out["liked"] = False
     out["wishlisted"] = False
     out["has_booking"] = False
