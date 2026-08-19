@@ -53,8 +53,11 @@ async def recharge_order(body: RechargeBody, user=Depends(require_roles("organiz
         return {"enabled": False, "credited": True, "balance": await wallet_service.get_balance(user["id"]),
                 "message": f"₹{body.amount:.0f} added to your wallet (simulated)."}
     amount = int(round(body.amount * 100))
-    order = await asyncio.to_thread(payments.create_order, amount, gen_id("wrcpt_"),
-                                    {"user_id": user["id"], "purpose": "wallet_recharge"})
+    try:
+        order = await asyncio.to_thread(payments.create_order, amount, gen_id("wrcpt_"),
+                                        {"user_id": user["id"], "purpose": "wallet_recharge"})
+    except Exception as e:
+        raise HTTPException(503, "The payment gateway is busy right now. Please wait a few seconds and try again.")
     await db.payment_orders.insert_one({"order_id": order["id"], "user_id": user["id"], "amount": amount,
                                         "purpose": "wallet_recharge", "status": "created", "created_at": now_iso()})
     return {"enabled": True, "order_id": order["id"], "amount": amount, "currency": "INR", "key_id": payments.key_id()}

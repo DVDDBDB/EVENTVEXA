@@ -161,8 +161,11 @@ async def create_payment_order(body: BookBody, user=Depends(require_roles("custo
     if not payments.enabled():
         return {"free": False, "enabled": False}
     amount = int(round(q["total"] * 100))
-    order = await asyncio.to_thread(payments.create_order, amount, gen_id("rcpt_"),
-                                    {"event_id": body.event_id, "user_id": user["id"]})
+    try:
+        order = await asyncio.to_thread(payments.create_order, amount, gen_id("rcpt_"),
+                                        {"event_id": body.event_id, "user_id": user["id"]})
+    except Exception as e:
+        raise HTTPException(503, "The payment gateway is busy right now. Please wait a few seconds and try again.")
     await db.payment_orders.insert_one({"order_id": order["id"], "user_id": user["id"],
                                         "event_id": body.event_id, "occurrence_id": body.occurrence_id,
                                         "amount": amount, "status": "created", "created_at": now_iso()})
