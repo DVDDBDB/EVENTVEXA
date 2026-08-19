@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { toast } from "sonner";
 import api, { API, apiErr } from "../../lib/api";
+import PublicEvents from "./PublicEvents";
 
 const RESP_LABEL = { attending: "Attending", maybe: "Maybe", not_sure: "Not sure", not_attending: "Not attending", confirmed: "Confirmed", declined: "Declined" };
 const GATED = ["rsvp", "invite_only", "approval"];
@@ -21,6 +22,7 @@ export default function Guests() {
   const [eventId, setEventId] = useState("");
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("list");
+  const [scope, setScope] = useState("private");
   const [guests, setGuests] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [questions, setQuestions] = useState([]);
@@ -129,11 +131,18 @@ export default function Guests() {
     : [["list", mode === "invite_only" ? "Invitees" : "Attendees", Users], ["form", "Invitation & form", ClipboardText], ["analytics", "Analytics", ChartBar]];
 
   return (
-    <div className="max-w-4xl">
-      <div className="overline mb-1">Private events</div>
-      <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">Guests & RSVP</h1>
+    <div className={scope === "public" ? "max-w-6xl" : "max-w-4xl"}>
+      <div className="overline mb-1">Guests & RSVP</div>
+      <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-4">Guests & RSVP</h1>
 
-      {events.length === 0 ? (
+      <div className="flex gap-2 mb-6 p-1 rounded-full bg-muted w-fit" data-testid="guests-scope-toggle">
+        {[["private", "Private (Guests & RSVP)"], ["public", "Public Events"]].map(([v, l]) => (
+          <button key={v} onClick={() => setScope(v)} data-testid={`guests-scope-${v}`}
+            className={`px-4 h-9 rounded-full text-sm font-semibold transition-colors ${scope === v ? "bg-foreground text-background" : "text-muted-foreground"}`}>{l}</button>
+        ))}
+      </div>
+
+      {scope === "public" ? <PublicEvents /> : events.length === 0 ? (
         <EmptyState icon={Users} title="No private events yet" subtitle="Create an RSVP, Invite-only or Approval event to manage guests."
           action={<Button asChild className="rounded-full"><Link to="/organizer/events/new">Create event</Link></Button>} testid="no-events-guests" />
       ) : (

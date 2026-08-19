@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import * as Pi from "@phosphor-icons/react";
 import { PageLoader, StatusBadge } from "../../components/shared";
 import { Button } from "../../components/ui/button";
@@ -20,7 +19,6 @@ function priceLabel(s) {
 }
 
 export default function Services() {
-  const navigate = useNavigate();
   const [services, setServices] = useState([]);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -30,8 +28,14 @@ export default function Services() {
   useEffect(() => { load(); }, []);
 
   const inquire = (s) => {
-    const params = new URLSearchParams({ service: s.name, inquiry_type: "service_inquiry", service_id: s.id });
-    navigate(`/organizer/support?${params.toString()}`);
+    window.dispatchEvent(new CustomEvent("eventra:open-chat", {
+      detail: {
+        subject: `Inquiry: ${s.name}`,
+        context: { service: s.name, service_id: s.id, inquiry_type: "service_inquiry" },
+        message: `Hi, I'd like to know more about "${s.name}". Could you share pricing details and how to get started?`,
+      },
+    }));
+    toast.success("Opening live chat — ask us anything about this service.");
   };
 
   if (loading) return <PageLoader />;

@@ -5,6 +5,7 @@ import { Logo } from "./shared";
 import { useAuth } from "../context/AuthContext";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTrigger } from "./ui/sheet";
+import WalletChip from "./WalletChip";
 
 function NavList({ nav, onNavigate }) {
   return (
@@ -20,7 +21,7 @@ function NavList({ nav, onNavigate }) {
   );
 }
 
-export default function DashboardLayout({ nav, kicker }) {
+export default function DashboardLayout({ nav, kicker, walletChip }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -51,6 +52,7 @@ export default function DashboardLayout({ nav, kicker }) {
           </Sheet>
           <div className="lg:hidden"><Logo /></div>
           <div className="flex-1" />
+          {walletChip && <WalletChip />}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className="flex items-center gap-2 rounded-full border border-border bg-card pl-1 pr-2 h-9 btn-press" data-testid="dash-user-menu">

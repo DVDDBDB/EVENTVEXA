@@ -442,3 +442,87 @@ async def suggest_deadlines(title, mode, dates, session_id):
     data = await _json_complete(session_id, system, prompt)
     return data or {"tickets_hours_before": 2, "rsvp_hours_before": 24, "invite_hours_before": 24,
                     "approval_hours_before": 48, "rationale": "Sensible defaults."}
+
+
+async def compose_message(mode, instruction, current, ctx, session_id):
+    system = ("You write concise, friendly, policy-compliant WhatsApp/SMS/email messages for event organizers. "
+              "Keep placeholders like {name} {event} {ticket_link} {date} {venue} intact. Output strict JSON only.")
+    prompt = (f"Task: {mode} an event message. Context: {json.dumps(ctx)}. "
+              f'Current message: """{current or ""}""". Instruction: {instruction or "make it clear, warm and engaging"}. '
+              'Return JSON {"body": the message text with placeholders preserved, "note": one short line about what you changed}.')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"body": current or "", "note": "AI unavailable — kept your text."}
+
+
+async def public_event_command(query, attendees, event, session_id):
+    system = ("You are an organizer's assistant for a public event. Interpret the natural-language command and return "
+              "strict JSON only. Use ONLY the provided attendee data — never invent people or numbers.")
+    slim = [{"name": a.get("name"), "category": a.get("category"), "payment": a.get("payment_status"),
+             "checked_in": a.get("checked_in")} for a in attendees[:600]]
+    prompt = (f"Event: {event.get('title')}. Attendees JSON: {json.dumps(slim)}. Command: {query}\n"
+              'Return JSON {"intent":"filter"|"compose"|"answer", "answer": concise text (max 60 words), '
+              '"filter": {"category": string|null, "payment": "paid"|"pending"|null, "checkin": "checked_in"|"not_checked_in"|null}, '
+              '"draft": {"channel": "whatsapp"|"sms"|"email"|null, "template_type": string|null, "body": message text|null}}. '
+              "For 'send/remind' commands set intent=compose and fill draft. For 'show/list/who' set intent=filter. Otherwise intent=answer.")
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"intent": "answer", "answer": "I couldn't process that just now.", "filter": {}, "draft": {}}
+
+
+# ---------------- Phase 6: Media AI polish ----------------
+async def smart_crop_box(data: bytes, content_type: str, aspect: str, session_id: str):
+    """Return the normalized focal crop box {x,y,w,h} (0-1) that must stay in a crop
+    to the given target aspect, or None to fall back to a centered crop."""
+    import base64
+    import re as _re
+    import json as _json
+    try:
+        from emergentintegrations.llm.chat import ImageContent
+        b64 = base64.b64encode(data).decode()
+        system = ("You are a professional photo editor. Identify the most important focal region of the image "
+                  "(main subject, faces, key text) so it can be cropped to a target aspect ratio without cutting "
+                  "off the subject. Strict JSON only.")
+        chat = _chat(session_id, system)
+        msg = UserMessage(text=(f"Target aspect ratio: {aspect}. Return JSON "
+                                '{"x":float,"y":float,"w":float,"h":float} as the normalized (0-1) bounding box of '
+                                "the region that MUST remain in the crop. x,y = top-left corner; w,h = width/height "
+                                "fractions of the image."),
+                          file_contents=[ImageContent(image_base64=b64)])
+        resp = await chat.send_message(msg)
+        txt = resp if isinstance(resp, str) else str(resp)
+        m = _re.search(r"\{.*\}", txt, _re.S)
+        box = _json.loads(m.group(0)) if m else None
+        if box and all(k in box for k in ("x", "y", "w", "h")):
+            return {k: max(0.0, min(1.0, float(box[k]))) for k in ("x", "y", "w", "h")}
+    except Exception as e:
+        logger.warning(f"smart crop skipped: {e}")
+    return None
+
+
+async def rank_event_images(thumbs: list, session_id: str):
+    """thumbs = [{"id":.., "b64":..}]. Returns an ordered list of ids best-first, or None on failure."""
+    import re as _re
+    import json as _json
+    try:
+        from emergentintegrations.llm.chat import ImageContent
+        if len(thumbs) < 2:
+            return None
+        files = [ImageContent(image_base64=t["b64"]) for t in thumbs]
+        labels = ", ".join(f'#{i}={t["id"]}' for i, t in enumerate(thumbs))
+        system = ("You are an event marketing designer. Order the given images from BEST to WORST for an event "
+                  "cover/gallery: prefer clear, high-quality, on-topic, well-composed images; deprioritize blurry, "
+                  "dark, duplicate or off-topic ones. Strict JSON only.")
+        msg = UserMessage(text=(f"The images are provided in this order with ids: {labels}. Return JSON "
+                                '{"order":[image ids best-first]} using ONLY the given ids, each exactly once.'),
+                          file_contents=files)
+        chat = _chat(session_id, system)
+        resp = await chat.send_message(msg)
+        txt = resp if isinstance(resp, str) else str(resp)
+        m = _re.search(r"\{.*\}", txt, _re.S)
+        data = _json.loads(m.group(0)) if m else None
+        order = (data or {}).get("order")
+        ids = {t["id"] for t in thumbs}
+        if order and set(order) == ids:
+            return order
+    except Exception as e:
+        logger.warning(f"image ranking skipped: {e}")
+    return None

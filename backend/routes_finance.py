@@ -209,6 +209,40 @@ async def _settlement_summary(user):
             "history": recs}
 
 
+async def auto_settle_eligible():
+    """Auto-create settlement payouts for organizers whose eligible revenue has passed the hold period.
+    Called by the platform cron. Skips organizers with a pending/processing request."""
+    cfg = await get_config()
+    aset = cfg.get("auto_settlement", {})
+    if not aset.get("enabled", True):
+        return {"created": 0, "reason": "disabled"}
+    minamt = float(aset.get("min_amount", 100))
+    organizers = await db.users.find({"role": "organizer"}, {"_id": 0, "id": 1, "name": 1}).to_list(10000)
+    created, total = 0, 0.0
+    for u in organizers:
+        try:
+            s = await _settlement_summary(u)
+        except Exception:
+            continue
+        avail = s.get("available", 0)
+        if avail < minamt:
+            continue
+        pending = await db.settlements.find_one({"user_id": u["id"], "status": {"$in": ["requested", "processing"]}})
+        if pending:
+            continue
+        payout = await db.payout_accounts.find_one({"user_id": u["id"]}, {"_id": 0})
+        rec = {"id": gen_id("stl_"), "user_id": u["id"], "user_name": u.get("name"),
+               "amount": round(avail, 2), "status": "requested", "source": "auto", "auto": True,
+               "payout_masked": (payout or {}).get("account_number_masked"), "created_at": now_iso()}
+        await db.settlements.insert_one(dict(rec))
+        await audit_log(u["id"], "settlement.auto_requested", "settlement", rec["id"], {"amount": rec["amount"]})
+        await notify(u["id"], "email", "settlement", "Auto-settlement initiated",
+                     f"₹{rec['amount']:.2f} of your eligible event revenue has been automatically queued for payout.")
+        created += 1
+        total += avail
+    return {"created": created, "total": round(total, 2)}
+
+
 @router.get("/organizer/settlement")
 async def get_settlement(user=Depends(require_roles("organizer"))):
     return await _settlement_summary(user)

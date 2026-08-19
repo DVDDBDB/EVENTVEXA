@@ -90,6 +90,17 @@ Backend deep-tested: 47/48 checks passed (pytest `backend_test_phase5.py` 39/40 
 - **AI** (`ai_service.py`): image moderation, template policy review, onboarding review, event moderation, attendee insights, deadline suggestions.
 - Added `openpyxl`. New collections: `media`, `wallet_transactions`, `wallet_refunds`, `settlements`, `wa_templates`.
 
+## Phase 6 — Public Events Console + 4 Enhancements — Implemented (2026-06)
+Backend verified e2e via curl (all endpoints pass, real Gemini AI). Frontend compiles clean; authenticated UI automation remains blocked by preview edge bot-detection (verified via server-side contract tests + login-page render).
+
+- **Public Events console inside Guests & RSVP** (`routes_public.py`, `PublicEvents.jsx`): top-level scope toggle in `Guests.jsx` — "Private (Guests & RSVP)" ⇄ "Public Events" (no duplicate module). Public tab shows attendees (filters: search/category/payment/check-in/show), stats, per-attendee detail, CSV/XLSX/PDF export, Analytics (bookings/tickets/revenue/check-in/category/messages).
+  - **Unified messaging** per public event: 9 editable templates (WhatsApp/SMS/Email) with `{variables}`, AI Policy Review on save + on send (Approved/blocked+reason), AI compose (improve/rewrite), recipient estimate + **Services Wallet deduction** on send (whatsapp ₹0.5 / sms ₹0.25).
+  - **AI NLP commands** (`ai_service.public_event_command`): e.g. "Show VIP attendees who haven't checked in" → intent filter/compose/answer, auto-applies filters.
+- **Header Wallet Chip** (`WalletChip.jsx` in `DashboardLayout` header, organizer only via `walletChip` prop): shows live Services Wallet balance, refreshes on route change + every 30s, amber low-balance nudge (< ₹100) linking to Wallet.
+- **Live Support Chat** (`routes_chat.py`, `SupportChat.jsx`, `AdminChat.jsx`): replaces Services "Inquire" flow. Floating organizer widget — AI (Gemini) answers instantly, "Talk to a human" escalation, polling for admin replies (4s). Admin **Live Chat inbox** (`/admin/chat`, nav added) lists conversations (unread + needs-human badges), reply as support team, close. Services "Inquire" now dispatches `eventra:open-chat` to open the widget pre-filled with the service context.
+- **Auto-Settlement** (`routes_finance.auto_settle_eligible`, cron `/api/cron/auto-settle`): daily 6am IST cron (`.emergent/crons.yml`) auto-queues a settlement request for each organizer's eligible revenue past the hold period (skips if a pending/processing request exists). Config `auto_settlement {enabled, min_amount:100}`. Cron auth via `WEBHOOK_CRON_SECRET`, idempotent, backgrounds work. Real payout still completed by admin.
+- **Media AI Polish** (`routes_media.py` + `ai_service.smart_crop_box`/`rank_event_images`, `EventEditor.jsx MediaManager`): one-tap **AI cover crop** per image (Gemini vision finds focal region → PIL crops to 16:9, uploads new media, updates cover) and **AI smart order** (Gemini vision ranks gallery images best-first). Both fail-open (center-crop / keep order).
+
 ## Known follow-ups (P2, non-blocking)
 - `PUT /api/organizer/events/{id}` is destructive on partial payloads (editor always sends full doc, so fine in practice) — add merge semantics.
 - `_settlement_summary` loads bookings in memory; move to aggregation before scale.

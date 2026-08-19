@@ -50,6 +50,7 @@ async function uploadFile(file) {
 
 function MediaManager({ gallery, banner, onChange, onCover }) {
   const [busy, setBusy] = useState(false);
+  const [polishing, setPolishing] = useState(false);
   const inputRef = useRef();
   const pick = () => inputRef.current?.click();
   const onFiles = async (e) => {
@@ -76,13 +77,42 @@ function MediaManager({ gallery, banner, onChange, onCover }) {
     if (j < 0 || j >= arr.length) return;
     [arr[i], arr[j]] = [arr[j], arr[i]]; onChange(arr);
   };
+  const smartOrder = async () => {
+    setPolishing(true);
+    try {
+      const { data } = await api.post("/media/smart-order", { items: gallery });
+      if (data.changed) { onChange(data.items); toast.success("AI reordered your gallery — best images first."); }
+      else toast.info("Your gallery order already looks great.");
+    } catch (e) { toast.error(apiErr(e)); } finally { setPolishing(false); }
+  };
+  const aiCrop = async (i) => {
+    const m = (gallery || [])[i];
+    if (!m?.id || m.kind !== "image") return;
+    setPolishing(true);
+    try {
+      const { data } = await api.post(`/media/${m.id}/smart-crop`, { aspect: "16:9" });
+      const wasCover = banner === m.url;
+      const arr = [...gallery];
+      arr[i] = { id: data.id, url: data.url, kind: "image" };
+      onChange(arr);
+      if (wasCover) onCover(data.url);
+      toast.success(data.ai ? "AI cropped to a clean 16:9 cover." : "Cropped to 16:9.");
+    } catch (e) { toast.error(apiErr(e)); } finally { setPolishing(false); }
+  };
   return (
     <div>
       <input ref={inputRef} type="file" accept="image/*,video/*" multiple hidden onChange={onFiles} data-testid="media-input" />
-      <Button size="sm" variant="outline" onClick={pick} disabled={busy} className="rounded-full" data-testid="upload-media-btn">
-        <UploadSimple size={14} className="mr-1" /> {busy ? "Uploading…" : "Upload images / videos"}
-      </Button>
-      <p className="text-xs text-muted-foreground mt-2">From your device · multiple files · JPG/PNG/WEBP or MP4/WEBM/MOV. AI checks images before publishing.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={pick} disabled={busy} className="rounded-full" data-testid="upload-media-btn">
+          <UploadSimple size={14} className="mr-1" /> {busy ? "Uploading…" : "Upload images / videos"}
+        </Button>
+        {(gallery || []).filter((m) => m.kind === "image").length >= 2 && (
+          <Button size="sm" variant="outline" onClick={smartOrder} disabled={busy || polishing} className="rounded-full" data-testid="smart-order-btn">
+            <Sparkle size={14} className="mr-1" weight="fill" /> {polishing ? "AI polishing…" : "AI smart order"}
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground mt-2">From your device · multiple files · JPG/PNG/WEBP or MP4/WEBM/MOV. AI checks images before publishing. Hover an image for one-tap AI crop.</p>
       {(gallery || []).length > 0 && (
         <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-3">
           {gallery.map((m, i) => (
@@ -95,6 +125,7 @@ function MediaManager({ gallery, banner, onChange, onCover }) {
               <div className="absolute inset-x-0 bottom-0 flex justify-between bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button onClick={() => move(i, -1)} className="text-white text-xs px-1.5" title="Move left">‹</button>
                 {m.kind === "image" && <button onClick={() => onCover(m.url)} className="text-white text-[10px] px-1" data-testid={`set-cover-${i}`}>Cover</button>}
+                {m.kind === "image" && <button onClick={() => aiCrop(i)} className="text-white px-1" title="AI crop to 16:9" data-testid={`ai-crop-${i}`}><Sparkle size={11} weight="fill" /></button>}
                 <button onClick={() => remove(i)} className="text-white px-1.5" data-testid={`del-media-${i}`}><Trash size={12} /></button>
                 <button onClick={() => move(i, 1)} className="text-white text-xs px-1.5" title="Move right">›</button>
               </div>

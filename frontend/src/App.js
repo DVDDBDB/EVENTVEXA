@@ -60,6 +60,7 @@ import AdminConfig from "./pages/admin/AdminConfig";
 import AdminContent from "./pages/admin/AdminContent";
 import AdminFinance from "./pages/admin/AdminFinance";
 import AdminSupport from "./pages/admin/AdminSupport";
+import AdminChat from "./pages/admin/AdminChat";
 
 const homeFor = (role) => (role === "admin" ? "/admin" : role === "organizer" ? "/organizer" : "/discover");
 
@@ -134,6 +135,7 @@ function AppRouter() {
         <Route path="config" element={<AdminConfig />} />
         <Route path="content" element={<AdminContent />} />
         <Route path="finance" element={<AdminFinance />} />
+        <Route path="chat" element={<AdminChat />} />
         <Route path="support" element={<AdminSupport />} />
       </Route>
 

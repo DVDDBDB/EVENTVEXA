@@ -90,3 +90,26 @@ async def _remind(email, mobile, name, title, when, heading, link, kind):
             logger.error(f"reminder email failed to {email}: {e}")
     body = f"Reminder: {title} is tomorrow — {when}." + (f" Details: {link}" if link else "")
     await send_whatsapp(mobile, body)
+
+
+@router.post("/cron/auto-settle")
+async def cron_auto_settle(request: Request, background: BackgroundTasks):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    _auth(request)
+    try:
+        env = await request.json()
+    except Exception:
+        env = {}
+    run_id = request.headers.get("X-Webhook-Id") or env.get("run_id") or now_iso()
+    if await db.cron_runs.find_one({"run_id": run_id}):
+        return {"status": "duplicate"}
+    await db.cron_runs.insert_one({"run_id": run_id, "job": "auto-settle", "created_at": now_iso()})
+    background.add_task(run_auto_settlement, run_id)
+    return {"status": "accepted", "run_id": run_id}
+
+
+async def run_auto_settlement(run_id: str):
+    import routes_finance
+    res = await routes_finance.auto_settle_eligible()
+    logger.info(f"[auto-settle {run_id}] {res}")
+    return res
