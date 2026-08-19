@@ -56,7 +56,7 @@ export default function AuthPage() {
   const doLogin = async () => {
     setLoading(true);
     try {
-      const u = await login(form.email, form.password);
+      const u = await login(form.email.trim(), form.password.trim());
       routeAfterAuth(u);
     } catch (e) {
       const d = e?.response?.data?.detail;
