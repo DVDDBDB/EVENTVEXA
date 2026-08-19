@@ -21,26 +21,34 @@ APP_BASE_URL = os.environ.get("APP_BASE_URL", "").rstrip("/")
 CHANNEL_UNIT = {"whatsapp": "whatsapp_message", "sms": "sms", "email": None}
 
 MSG_TEMPLATES = {
+    "cancellation": {"label": "Event Cancelled", "notify": True,
+        "body": "Hi {name}, we're sorry — {event} has been cancelled. {refund_info} Ref: {booking_id}."},
+    "event_rescheduled": {"label": "Event Rescheduled", "notify": True,
+        "body": "Hi {name}, {event} has been rescheduled from {old_date} {old_time} to {new_date} {new_time} at {new_venue}. Your ticket stays valid — details: {ticket_link}"},
+    "datetime_change": {"label": "Date / Time Changed", "notify": True,
+        "body": "Hi {name}, the timing for {event} has changed to {new_date} at {new_time} (venue: {venue}). Your ticket remains valid: {ticket_link}"},
+    "venue_change": {"label": "Venue Changed", "notify": True,
+        "body": "Hi {name}, the venue for {event} has changed to {new_venue}. Date/time unchanged: {date} {time}. Map: {map_link}"},
+    "important_update": {"label": "Important Update", "notify": True,
+        "body": "Hi {name}, an important update about {event}: "},
+    "custom_announcement": {"label": "Custom Announcement", "notify": True,
+        "body": "Hi {name}, an update about {event}: "},
+    "event_reminder": {"label": "Event reminder",
+        "body": "Reminder: {event} is on {date} at {time}, {venue}. See you there! {ticket_link}"},
+    "checkin_reminder": {"label": "Check-in reminder",
+        "body": "Hi {name}, gates for {event} open soon at {venue}. Keep your QR ready: {ticket_link}"},
     "booking_confirmation": {"label": "Booking confirmation",
-        "body": "Hi {name}, your booking for {event} is confirmed 🎉 {ticket_type} × {quantity}. Booking {booking_id}. Ticket: {ticket_link}"},
+        "body": "Hi {name}, your booking for {event} is confirmed! {ticket_type} × {quantity}. Booking {booking_id}. Ticket: {ticket_link}"},
     "ticket_qr": {"label": "Ticket / QR link",
         "body": "Hi {name}, here's your entry QR for {event}. Show it at the gate: {ticket_link}"},
     "payment_reminder": {"label": "Payment confirmation / reminder",
         "body": "Hi {name}, we're awaiting payment for your {event} booking {booking_id}. Complete it here: {ticket_link}"},
-    "event_reminder": {"label": "Event reminder",
-        "body": "Reminder: {event} is on {date} at {time}, {venue}. See you there! {ticket_link}"},
-    "event_update": {"label": "Venue / date / time update",
-        "body": "Update for {event}: the new details are {date} at {time}, {venue}. Map: {map_link}"},
-    "cancellation": {"label": "Cancellation",
-        "body": "Hi {name}, we're sorry — {event} has been cancelled. Refund details will follow shortly."},
     "refund": {"label": "Refund",
         "body": "Hi {name}, your refund for {event} (booking {booking_id}) has been initiated. Thank you."},
-    "checkin_reminder": {"label": "Check-in reminder",
-        "body": "Hi {name}, gates for {event} open soon at {venue}. Keep your QR ready: {ticket_link}"},
-    "custom_announcement": {"label": "Custom announcement",
-        "body": "Hi {name}, an update about {event}: "},
 }
-TEMPLATE_VARS = ["name", "event", "organizer", "date", "time", "venue", "ticket_type", "quantity", "booking_id", "ticket_link", "map_link"]
+TEMPLATE_VARS = ["name", "event", "organizer", "date", "time", "venue", "old_date", "old_time", "old_venue",
+                 "new_date", "new_time", "new_venue", "ticket_type", "quantity", "booking_id",
+                 "ticket_link", "map_link", "refund_info"]
 
 
 async def _own_public_event(eid, user):
@@ -245,11 +253,14 @@ class AITemplate(BaseModel):
     current: Optional[str] = None
     type: Optional[str] = None
     event_id: Optional[str] = None
+    overrides: Optional[dict] = None
 
 
 @router.post("/organizer/msg-templates/ai")
 async def ai_template(body: AITemplate, user=Depends(require_roles("organizer"))):
     ctx = {"template_type": body.type, "variables": TEMPLATE_VARS}
+    if body.overrides:
+        ctx["details"] = body.overrides
     if body.event_id:
         e = await db.events.find_one({"id": body.event_id, "organizer_id": user["id"]}, {"_id": 0, "title": 1, "genre": 1})
         if e:
@@ -259,12 +270,17 @@ async def ai_template(body: AITemplate, user=Depends(require_roles("organizer"))
     return {"body": res.get("body", ""), "note": res.get("note"), "moderation": {**mod, "status": "approved" if mod.get("approved") else "rejected"}}
 
 
-def _render(body, r, event, organizer):
+def _render(body, r, event, organizer, extra=None):
+    extra = extra or {}
     link = f"{APP_BASE_URL}/events/{event['id']}" if APP_BASE_URL else f"/events/{event['id']}"
+    default_refund = "Refunds (if applicable) will be processed to your original payment method within 5-7 business days."
     repl = {"name": r["name"], "event": event["title"], "organizer": organizer, "date": r.get("show_date") or "",
             "time": r.get("show_time") or "", "venue": r.get("venue") or "", "ticket_type": r["category"],
             "quantity": str(r["quantity"]), "booking_id": r["booking_id"], "ticket_link": link,
-            "map_link": r.get("map_link") or ""}
+            "map_link": r.get("map_link") or "",
+            "old_date": r.get("show_date") or "", "old_time": r.get("show_time") or "", "old_venue": r.get("venue") or "",
+            "new_date": extra.get("new_date") or "", "new_time": extra.get("new_time") or "",
+            "new_venue": extra.get("new_venue") or "", "refund_info": extra.get("refund_info") or default_refund}
     out = body
     for k, v in repl.items():
         out = out.replace("{" + k + "}", str(v))
@@ -279,6 +295,7 @@ class MsgFilters(BaseModel):
     checkin: Optional[str] = None
     show: Optional[str] = None
     ticket_ids: Optional[List[str]] = None
+    overrides: Optional[dict] = None
 
 
 @router.post("/organizer/public-events/{eid}/messages/estimate")
@@ -333,7 +350,7 @@ async def send_message(eid: str, body: SendMessage, user=Depends(require_roles("
     organizer = user.get("name") or "Organizer"
     sent = 0
     for r in recipients:
-        text = _render(template, r, e, organizer)
+        text = _render(template, r, e, organizer, body.overrides)
         status = "sent"
         try:
             if body.channel == "email":
@@ -389,3 +406,20 @@ async def admin_override_template(tid: str, body: AdminOverride, user=Depends(re
                                                "moderation.admin_note": body.note, "updated_at": now_iso()}})
     await audit_log(user["id"], f"msg_template.admin_{status}", "wa_template", tid)
     return {"message": f"Template {status} by admin override.", "status": status}
+
+
+@router.get("/admin/msg-templates")
+async def admin_list_templates(user=Depends(require_roles("admin"))):
+    docs = await db.wa_templates.find({}, {"_id": 0}).sort("updated_at", -1).to_list(500)
+    ev_ids = list({d.get("event_id") for d in docs})
+    us_ids = list({d.get("user_id") for d in docs})
+    events = {e["id"]: e.get("title") for e in await db.events.find({"id": {"$in": ev_ids}}, {"_id": 0, "id": 1, "title": 1}).to_list(1000)}
+    users = {u["id"]: u.get("name") for u in await db.users.find({"id": {"$in": us_ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(1000)}
+    out = []
+    for d in docs:
+        mod = d.get("moderation") or {}
+        out.append({"tid": f"{d.get('event_id')}:{d.get('type')}", "type": d.get("type"),
+                    "label": MSG_TEMPLATES.get(d.get("type"), {}).get("label", d.get("type")),
+                    "event": events.get(d.get("event_id"), "—"), "organizer": users.get(d.get("user_id"), "—"),
+                    "body": d.get("body"), "moderation": mod, "updated_at": d.get("updated_at")})
+    return {"templates": out}

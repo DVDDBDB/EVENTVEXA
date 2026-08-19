@@ -66,7 +66,7 @@ export default function Attendees() {
   return (
     <div>
       <div className="overline mb-1">Manage</div>
-      <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">Invitees</h1>
+      <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">Attendees</h1>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
         <Stat label="Total" value={stats.total ?? 0} accent />

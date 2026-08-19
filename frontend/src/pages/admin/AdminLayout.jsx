@@ -1,6 +1,6 @@
 import React from "react";
 import DashboardLayout from "../../components/DashboardLayout";
-import { Gauge, IdentificationCard, Users, CalendarBlank, Storefront, Tag, SlidersHorizontal, FileText, Bank, Lifebuoy, ChatCircleText } from "@phosphor-icons/react";
+import { Gauge, IdentificationCard, Users, CalendarBlank, Storefront, Tag, SlidersHorizontal, FileText, Bank, Lifebuoy, ChatCircleText, GraduationCap } from "@phosphor-icons/react";
 
 const ADMIN_NAV = [
   { to: "/admin", label: "Dashboard", icon: Gauge, end: true },
@@ -13,6 +13,7 @@ const ADMIN_NAV = [
   { to: "/admin/content", label: "CMS & Legal", icon: FileText },
   { to: "/admin/finance", label: "Finance", icon: Bank },
   { to: "/admin/chat", label: "Live Chat", icon: ChatCircleText },
+  { to: "/admin/tutorial", label: "Tutorial", icon: GraduationCap },
   { to: "/admin/support", label: "Support", icon: Lifebuoy },
 ];
 

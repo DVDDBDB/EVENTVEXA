@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { List, SignOut, CaretDown, ArrowSquareOut } from "@phosphor-icons/react";
+import { List, SignOut, CaretDown, ArrowSquareOut, GraduationCap } from "@phosphor-icons/react";
 import { Logo } from "./shared";
 import { useAuth } from "../context/AuthContext";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
@@ -21,7 +21,7 @@ function NavList({ nav, onNavigate }) {
   );
 }
 
-export default function DashboardLayout({ nav, kicker, walletChip }) {
+export default function DashboardLayout({ nav, kicker, walletChip, tutorialTo }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -52,6 +52,12 @@ export default function DashboardLayout({ nav, kicker, walletChip }) {
           </Sheet>
           <div className="lg:hidden"><Logo /></div>
           <div className="flex-1" />
+          {tutorialTo && (
+            <Link to={tutorialTo} data-testid="header-tutorial-btn"
+              className="inline-flex items-center gap-1.5 rounded-full h-9 px-3 text-sm font-semibold border border-border bg-card hover:bg-muted transition-colors btn-press">
+              <GraduationCap size={16} weight="fill" /> <span className="hidden sm:inline">Tutorial</span>
+            </Link>
+          )}
           {walletChip && <WalletChip />}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

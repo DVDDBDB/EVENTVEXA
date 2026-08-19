@@ -526,3 +526,26 @@ async def rank_event_images(thumbs: list, session_id: str):
     except Exception as e:
         logger.warning(f"image ranking skipped: {e}")
     return None
+
+
+# ---------------- Phase 7: Tutorial + contextual help ----------------
+async def tutorial_content(step_titles, app_context, session_id):
+    system = ("You write clear, friendly product tutorials for event organizers on Eventra, an events/ticketing/RSVP "
+              "platform for Indian SMEs. Write for non-technical users. Output strict JSON only.")
+    prompt = (f"Platform context: {json.dumps(app_context)}. For each tutorial step title in {json.dumps(step_titles)}, "
+              "write a short practical explanation (2-3 sentences) and 2 quick tips. Also produce an overall spoken "
+              "video script (<= 900 words), chapters with voiceover text, and short captions. Return JSON "
+              '{"steps":[{"title":str,"body":str,"tips":[str,str]}], "script":str, '
+              '"chapters":[{"title":str,"voiceover":str}], "captions":[str]}.')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"steps": [], "script": "", "chapters": [], "captions": []}
+
+
+async def contextual_help(screen, question, session_id):
+    system = ("You are Eventra's in-app help assistant for event organizers. Give a short, actionable answer specific "
+              "to the screen the organizer is on. Output strict JSON only.")
+    prompt = (f"Organizer is on the '{screen}' screen. Question: {question or 'What can I do here and how?'}. "
+              'Return JSON {"answer": concise help (<= 80 words), "steps":[short action steps], '
+              '"related":[short related tutorial topics]}.')
+    data = await _json_complete(session_id, system, prompt)
+    return data or {"answer": "Open the Tutorial for a full walkthrough of this feature.", "steps": [], "related": []}

@@ -46,7 +46,7 @@ import Coupons from "./pages/organizer/Coupons";
 import Guests from "./pages/organizer/Guests";
 import Wallet from "./pages/organizer/Wallet";
 import Attendees from "./pages/organizer/Attendees";
-import Messaging from "./pages/organizer/Messaging";
+import Tutorial from "./pages/organizer/Tutorial";
 
 // admin
 import AdminLayout from "./pages/admin/AdminLayout";
@@ -61,6 +61,7 @@ import AdminContent from "./pages/admin/AdminContent";
 import AdminFinance from "./pages/admin/AdminFinance";
 import AdminSupport from "./pages/admin/AdminSupport";
 import AdminChat from "./pages/admin/AdminChat";
+import AdminTutorial from "./pages/admin/AdminTutorial";
 
 const homeFor = (role) => (role === "admin" ? "/admin" : role === "organizer" ? "/organizer" : "/discover");
 
@@ -111,7 +112,7 @@ function AppRouter() {
         <Route path="coupons" element={<Coupons />} />
         <Route path="guests" element={<Guests />} />
         <Route path="attendees" element={<Attendees />} />
-        <Route path="messaging" element={<Messaging />} />
+        <Route path="tutorial" element={<Tutorial />} />
         <Route path="wallet" element={<Wallet />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="services" element={<Services />} />
@@ -136,6 +137,7 @@ function AppRouter() {
         <Route path="content" element={<AdminContent />} />
         <Route path="finance" element={<AdminFinance />} />
         <Route path="chat" element={<AdminChat />} />
+        <Route path="tutorial" element={<AdminTutorial />} />
         <Route path="support" element={<AdminSupport />} />
       </Route>
 

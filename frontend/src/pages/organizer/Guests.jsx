@@ -128,7 +128,7 @@ export default function Guests() {
 
   const TABS = mode === "approval"
     ? [["requests", "Requests", ClipboardText], ["analytics", "Analytics", ChartBar]]
-    : [["list", mode === "invite_only" ? "Invitees" : "Attendees", Users], ["form", "Invitation & form", ClipboardText], ["analytics", "Analytics", ChartBar]];
+    : [["list", "Invitees", Users], ["form", "Invitation & form", ClipboardText], ["analytics", "Analytics", ChartBar]];
 
   return (
     <div className={scope === "public" ? "max-w-6xl" : "max-w-4xl"}>
@@ -175,7 +175,7 @@ export default function Guests() {
               {/* AI toolbar */}
               <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 mb-4 flex flex-wrap gap-2 items-center">
                 <span className="text-sm font-semibold text-primary inline-flex items-center gap-1.5"><Sparkle weight="fill" size={15} /> AI assist</span>
-                <Button size="sm" variant="outline" className="rounded-full h-8" onClick={runSummary} disabled={aiBusy} data-testid="ai-summary-btn"><MagicWand size={13} className="mr-1" /> Attendee summary</Button>
+                <Button size="sm" variant="outline" className="rounded-full h-8" onClick={runSummary} disabled={aiBusy} data-testid="ai-summary-btn"><MagicWand size={13} className="mr-1" /> Invitee summary</Button>
                 <Button size="sm" variant="outline" className="rounded-full h-8" onClick={runDupes} disabled={aiBusy} data-testid="ai-dupes-btn"><Users size={13} className="mr-1" /> Find duplicates</Button>
               </div>
 

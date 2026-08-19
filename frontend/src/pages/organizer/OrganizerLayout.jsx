@@ -1,7 +1,7 @@
 import React from "react";
 import DashboardLayout from "../../components/DashboardLayout";
 import SupportChat from "../../components/SupportChat";
-import { Gauge, CalendarBlank, PlusCircle, Sparkle, Robot, ChartBar, Storefront, Bank, QrCode, IdentificationCard, Lifebuoy, ShieldCheck, Tag, Users, UsersThree, Wallet, ChatCircleText } from "@phosphor-icons/react";
+import { Gauge, CalendarBlank, PlusCircle, Sparkle, Robot, ChartBar, Storefront, Bank, QrCode, IdentificationCard, Lifebuoy, ShieldCheck, Tag, Users, UsersThree, Wallet } from "@phosphor-icons/react";
 
 const ORG_NAV = [
   { to: "/organizer", label: "Dashboard", icon: Gauge, end: true },
@@ -9,8 +9,7 @@ const ORG_NAV = [
   { to: "/organizer/events/new", label: "Create Event", icon: PlusCircle },
   { to: "/organizer/coupons", label: "Coupons", icon: Tag },
   { to: "/organizer/guests", label: "Guests & RSVP", icon: Users },
-  { to: "/organizer/attendees", label: "Invitees", icon: UsersThree },
-  { to: "/organizer/messaging", label: "Messaging", icon: ChatCircleText },
+  { to: "/organizer/attendees", label: "Attendees", icon: UsersThree },
   { to: "/organizer/wallet", label: "Services Wallet", icon: Wallet },
   { to: "/organizer/package-builder", label: "AI Package Builder", icon: Sparkle },
   { to: "/organizer/copilot", label: "AI Copilot", icon: Robot },
@@ -26,7 +25,7 @@ const ORG_NAV = [
 export default function OrganizerLayout() {
   return (
     <>
-      <DashboardLayout nav={ORG_NAV} kicker="Organizer" walletChip />
+      <DashboardLayout nav={ORG_NAV} kicker="Organizer" walletChip tutorialTo="/organizer/tutorial" />
       <SupportChat />
     </>
   );

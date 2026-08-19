@@ -19,10 +19,16 @@ export default function AdminContent() {
   const [sel, setSel] = useState(null);
   const [nfaq, setNfaq] = useState({ question: "", answer: "", audience: "all" });
   const [ncomp, setNcomp] = useState({ competitor: "", service: "", fee: "", commission: "" });
+  const [msgTpls, setMsgTpls] = useState([]);
 
-  const load = () => Promise.all([api.get("/admin/legal"), api.get("/admin/faqs"), api.get("/admin/competitors"), api.get("/admin/cms")])
-    .then(([l, f, c, m]) => { setLegal(l.data.docs); setFaqs(f.data.faqs); setCompetitors(c.data.competitors); setCms(m.data || { support: {} }); setSel(l.data.docs[0]); }).finally(() => setLoading(false));
+  const load = () => Promise.all([api.get("/admin/legal"), api.get("/admin/faqs"), api.get("/admin/competitors"), api.get("/admin/cms"), api.get("/admin/msg-templates")])
+    .then(([l, f, c, m, t]) => { setLegal(l.data.docs); setFaqs(f.data.faqs); setCompetitors(c.data.competitors); setCms(m.data || { support: {} }); setMsgTpls(t.data.templates); setSel(l.data.docs[0]); }).finally(() => setLoading(false));
   useEffect(() => { load(); }, []);
+
+  const overrideTpl = async (tid, approved) => {
+    try { await api.post(`/admin/msg-templates/${encodeURIComponent(tid)}/override`, { approved }); toast.success(approved ? "Approved by override." : "Rejected by override."); load(); }
+    catch (e) { toast.error(apiErr(e)); }
+  };
 
   const saveLegal = async () => { await api.put(`/admin/legal/${sel.slug}`, { title: sel.title, content: sel.content, published: true }); toast.success("Saved new version."); load(); };
   const addFaq = async () => { if (!nfaq.question) return; await api.post("/admin/faqs", nfaq); setNfaq({ question: "", answer: "", audience: "all" }); toast.success("FAQ added."); load(); };
@@ -38,7 +44,7 @@ export default function AdminContent() {
       <div className="overline mb-1">Content</div>
       <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">CMS, Legal & Competitors</h1>
       <Tabs defaultValue="legal">
-        <TabsList className="mb-6 flex-wrap h-auto"><TabsTrigger value="legal">Legal</TabsTrigger><TabsTrigger value="faqs">FAQs</TabsTrigger><TabsTrigger value="competitors">Competitors</TabsTrigger><TabsTrigger value="cms">CMS</TabsTrigger></TabsList>
+        <TabsList className="mb-6 flex-wrap h-auto"><TabsTrigger value="legal">Legal</TabsTrigger><TabsTrigger value="faqs">FAQs</TabsTrigger><TabsTrigger value="competitors">Competitors</TabsTrigger><TabsTrigger value="cms">CMS</TabsTrigger><TabsTrigger value="msgs" data-testid="tab-msg-reviews">Msg Reviews</TabsTrigger></TabsList>
 
         <TabsContent value="legal">
           <div className="flex gap-2 mb-4 flex-wrap">
@@ -92,6 +98,34 @@ export default function AdminContent() {
             </div>
             <Button onClick={saveCms} className="rounded-full" data-testid="save-cms">Save CMS</Button>
           </div>
+        </TabsContent>
+
+        <TabsContent value="msgs">
+          <p className="text-sm text-muted-foreground mb-4">Organizer event messages and their AI Policy Review verdict. You can override the AI decision — approvals let the message send; rejections block it.</p>
+          {msgTpls.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground" data-testid="msg-reviews-empty">No organizer message templates have been edited yet.</div>
+          ) : (
+            <div className="space-y-3" data-testid="msg-reviews-list">
+              {msgTpls.map((t) => {
+                const status = t.moderation?.status || (t.moderation?.approved ? "approved" : "rejected");
+                const cls = status === "approved" ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700";
+                return (
+                  <div key={t.tid} className="rounded-xl border border-border bg-card p-4" data-testid={`msg-review-${t.tid}`}>
+                    <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                      <div className="text-sm"><b>{t.label}</b> <span className="text-muted-foreground">· {t.event} · {t.organizer}</span></div>
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${cls}`} data-testid={`msg-review-status-${t.tid}`}>{status}{t.moderation?.admin_override ? " (override)" : ""}</span>
+                    </div>
+                    <p className="text-sm bg-muted/50 rounded-lg p-2.5 whitespace-pre-wrap">{t.body}</p>
+                    {t.moderation?.reason && <p className="text-xs text-red-600 mt-1.5">AI reason: {t.moderation.reason}</p>}
+                    <div className="flex gap-2 mt-3">
+                      <Button size="sm" onClick={() => overrideTpl(t.tid, true)} className="rounded-full" data-testid={`msg-approve-${t.tid}`}>Approve</Button>
+                      <Button size="sm" variant="outline" onClick={() => overrideTpl(t.tid, false)} className="rounded-full" data-testid={`msg-reject-${t.tid}`}>Reject</Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
     </div>

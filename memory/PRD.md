@@ -101,6 +101,26 @@ Backend verified e2e via curl (all endpoints pass, real Gemini AI). Frontend com
 - **Auto-Settlement** (`routes_finance.auto_settle_eligible`, cron `/api/cron/auto-settle`): daily 6am IST cron (`.emergent/crons.yml`) auto-queues a settlement request for each organizer's eligible revenue past the hold period (skips if a pending/processing request exists). Config `auto_settlement {enabled, min_amount:100}`. Cron auth via `WEBHOOK_CRON_SECRET`, idempotent, backgrounds work. Real payout still completed by admin.
 - **Media AI Polish** (`routes_media.py` + `ai_service.smart_crop_box`/`rank_event_images`, `EventEditor.jsx MediaManager`): one-tap **AI cover crop** per image (Gemini vision finds focal region → PIL crops to 16:9, uploads new media, updates cover) and **AI smart order** (Gemini vision ranks gallery images best-first). Both fail-open (center-crop / keep order).
 
+## Phase 8 — Messaging Consolidation, Notify Attendees, Terminology & Organizer Tutorial (2026-06)
+Backend verified e2e via curl (all endpoints pass, real Gemini + OpenAI TTS). Frontend compiles clean; authenticated UI automation remains blocked by preview edge bot-detection (verified via server-side contract tests + login render + code review).
+
+- **Removed duplicate Messaging**: deleted standalone organizer `Messaging` nav item, route and `Messaging.jsx`. All event messaging now lives inside Guests & RSVP → Public Events.
+- **Public Event "Notify Invitees"** (`routes_public.py`, `PublicEvents.jsx`):
+  - New default templates: **Event Cancelled, Event Rescheduled, Date/Time Changed, Venue Changed, Important Update, Custom Announcement** (plus existing operational ones).
+  - **Targeting**: one invitee (per-row Notify), selected invitees (checkboxes + "Notify N selected"), all, by ticket category, and filtered groups — via `ticket_ids` + filters.
+  - **Smart variables** auto-filled: `old_date/old_time/old_venue` (from each booking) and `new_date/new_time/new_venue` + `refund_info` (from a "change details" form) — reschedule/cancellation messages personalize automatically.
+  - AI Policy Review (Approved/Rejected + reason) on every edited/AI message; AI improve/rewrite; Services-Wallet deduction for WhatsApp/SMS.
+  - **Admin override** of AI decisions: new `GET /admin/msg-templates` + existing `POST /admin/msg-templates/{tid}/override`, surfaced in Admin → CMS → **Msg Reviews** tab (Approve/Reject).
+- **Terminology swap**: sidebar **"Invitees" → "Attendees"** (global list page); inside **Guests & RSVP**, **"Attendees" → "Invitees"** (Public Events console tab/stats + private Guests tab labels).
+- **Organizer Tutorial** (`routes_tutorial.py`, `Tutorial.jsx`, `AdminTutorial.jsx`):
+  - **Tutorial** button in the organizer header → `/organizer/tutorial` "How to Use the Platform": interactive 18-step walkthrough (signup→KYC→PAN/GST→e-sign→create event→event types→multi-date/city→tickets→coupons→attendees/invitees→messaging→wallet→QR→AI package builder→payments→analytics→changes/cancellation→support) with progress, tips, branded illustrations, and an "Ask support" shortcut (opens Live Chat).
+  - **Watch Tutorial Video** section with chapters; supports YouTube/Vimeo embeds or direct MP4.
+  - **AI (Gemini)** generates step explanations, video script, chapters, captions and voiceover text; **OpenAI TTS** (`tts-1`, Emergent key) generates per-chapter narration audio stored in object storage and served at `/api/tutorial/audio/{id}.mp3`.
+  - **Admin Tutorial CMS** (`/admin/tutorial`, new nav): edit steps (title/body/image/icon/tips, add/remove/reorder), video URL/poster/provider, chapters + voiceover, one-click AI generate & per-chapter TTS.
+  - **Contextual help**: `POST /help/contextual` (Gemini) suggests screen-specific help.
+
+Integrations added: **OpenAI Text-to-Speech** via emergentintegrations (`OpenAITextToSpeech`, model `tts-1`) using the Emergent Universal Key.
+
 ## Known follow-ups (P2, non-blocking)
 - `PUT /api/organizer/events/{id}` is destructive on partial payloads (editor always sends full doc, so fine in practice) — add merge semantics.
 - `_settlement_summary` loads bookings in memory; move to aggregation before scale.
