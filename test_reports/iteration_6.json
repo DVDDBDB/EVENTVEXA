@@ -1,0 +1,21 @@
+{
+  "summary": "Targeted retest of BUG-1 (MSG91 mobile OTP 'not configured' error) and Razorpay live-key/MSG91 backend config. Backend: GET /api/payments/config returns {enabled:true, key_id:'rzp_live_TRxIfwwplkaP6c', currency:'INR'} (live key served). POST /api/auth/msg91/verify with invalid token returns HTTP 401 (not 503) -> MSG91_AUTH_KEY is configured and request reaches MSG91. Frontend: on /login, clicking data-testid='msg91-mobile-otp-btn' NO LONGER shows the 'Mobile OTP login isn't configured yet' toast; the MSG91 SDK loads (verify.msg91.com/otp-provider.js + control.msg91.com getWidgetProcess?widgetId=366873697335353338303238), window.initSendOTP is a function, and the hosted 'Mobile Verification' modal renders with mobile input, +91 country selector, hCaptcha and Send OTP button. BUG-1 verified FIXED. No real payment was attempted (live keys).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Login page (behind MSG91 modal)", "issues": ["Third-party MSG91 widget makes an XHR to https://api.db-ip.com/v2/free/self which is blocked by CORS (console error, non-blocking). Cosmetic console noise only; widget still functions."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/backend_test_msg91_razorpay.py", "/app/test_reports/pytest/msg91_razorpay.xml"],
+  "action_items": [],
+  "critical_code_review_comments": ["msg91.js correctly guards on env vars; note that REACT_APP_* values are baked at build time — any future rebuild must have /app/frontend/.env present or BUG-1 will regress.", "Widget token/id are public by design, no secret leakage found in bundle (MSG91_AUTH_KEY remains backend-only)."],
+  "updated_files": ["/app/backend/tests/backend_test_msg91_razorpay.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "none",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "BUG-1 (MSG91 not-configured) and Razorpay live-key config are verified fixed as of iteration 6. Regression test file: /app/backend/tests/backend_test_msg91_razorpay.py (4 tests, all passing). Do NOT attempt to complete Razorpay payments — LIVE keys are active. OTP end-to-end cannot be completed in automation (hCaptcha + real SMS required).",
+  "rca_of_the_issue": "Original BUG-1 cause: REACT_APP_MSG91_WIDGET_ID/TOKEN were absent from the CRA build, so msg91.js threw the 'not configured' error. After adding them to /app/frontend/.env and rebuilding, process.env values are present at runtime and the widget loads normally."
+}

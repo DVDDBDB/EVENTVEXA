@@ -140,6 +140,12 @@ Ran deployment_agent → **PASS, zero blockers**. Fixed two blockers first:
 - **.gitignore**: removed `.env`/`.env.*`/`*.env` so env files are committed for platform deployment (kept `credentials.json`, `*.key` ignored).
 Verified: no hardcoded secrets, backend 0.0.0.0:8001 + `/api` routes, frontend uses `REACT_APP_BACKEND_URL`, CORS OK, compile OK. **Deploy is user-triggered** via the platform Deploy button; live site `eventverse.raybotixdigital.online` updates on next deploy.
 
+## Bug fix (2026-06): MSG91 "not configured" + Razorpay test-mode on live domain
+Root cause: the deployed live site was running an OLD build (made before the MSG91 env vars existed, Razorpay on test keys). `REACT_APP_*` are baked at build time, so the fix requires a redeploy that includes the committed `.env`.
+- Committed `backend/.env` set to **LIVE Razorpay keys** (`rzp_live_TRxIfwwplkaP6c`) + `MSG91_AUTH_KEY` + `RAZORPAY_WEBHOOK_SECRET` (user's value); `frontend/.env` has `REACT_APP_MSG91_WIDGET_ID`/`_WIDGET_TOKEN`.
+- Verified on preview by testing_agent (iteration_6, 100%/100%): OTP button loads MSG91 widget (no "not configured"), `/api/payments/config` → live key, `/api/auth/msg91/verify` invalid token → 401. Regression test: `backend/tests/backend_test_msg91_razorpay.py`.
+- ⚠️ Preview now uses LIVE Razorpay (real charges). To go live on `eventverse.raybotixdigital.online`: **redeploy** so the new build picks up these env values.
+
 ## Known follow-ups (P2, non-blocking)
 - `PUT /api/organizer/events/{id}` is destructive on partial payloads (editor always sends full doc, so fine in practice) — add merge semantics.
 - `_settlement_summary` loads bookings in memory; move to aggregation before scale.
