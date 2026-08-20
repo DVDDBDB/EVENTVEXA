@@ -1,18 +1,30 @@
 // MSG91 Web OTP Widget loader (default hosted UI, exposeMethods=false).
 // Only the public widget id + widget token are used on the client.
 // The private MSG91_AUTH_KEY lives on the backend and is never referenced here.
+const SDK_URLS = [
+  "https://verify.msg91.com/otp-provider.js",
+  "https://verify.phone91.com/otp-provider.js",
+];
 let scriptPromise;
 
 function loadScript() {
   if (scriptPromise) return scriptPromise;
   scriptPromise = new Promise((resolve, reject) => {
     if (typeof window.initSendOTP === "function") return resolve();
-    const s = document.createElement("script");
-    s.src = "https://verify.msg91.com/otp-provider.js";
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => { scriptPromise = null; reject(new Error("Unable to load the OTP widget. Check your connection and try again.")); };
-    document.body.appendChild(s);
+    let i = 0;
+    const attempt = () => {
+      const s = document.createElement("script");
+      s.src = SDK_URLS[i];
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        i += 1;
+        if (i < SDK_URLS.length) attempt();
+        else { scriptPromise = null; reject(new Error("Unable to load the OTP widget. Check your connection and try again.")); }
+      };
+      document.head.appendChild(s);
+    };
+    attempt();
   });
   return scriptPromise;
 }

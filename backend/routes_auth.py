@@ -263,7 +263,7 @@ async def google_auth(body: GoogleBody):
     return {"token": token, "user": _public_user(fresh)}
 
 
-MSG91_VERIFY_URL = "https://api.msg91.com/api/v5/widget/verifyAccessToken"
+MSG91_VERIFY_URL = "https://control.msg91.com/api/v5/widget/verifyAccessToken"
 _MSG91_RL = {}
 
 
@@ -314,7 +314,7 @@ async def msg91_verify(body: Msg91Body, request: Request):
             r = await client.post(MSG91_VERIFY_URL,
                                   headers={"authkey": auth_key, "Content-Type": "application/json",
                                            "Accept": "application/json"},
-                                  json={"access-token": body.access_token})
+                                  json={"authkey": auth_key, "access-token": body.access_token})
     except httpx.HTTPError:
         raise HTTPException(502, "Could not reach the OTP verification service. Please try again.")
     try:
