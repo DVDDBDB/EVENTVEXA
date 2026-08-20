@@ -1,11 +1,12 @@
 import io
 import base64
+import json
 import secrets
 import asyncio
 import logging
 import qrcode
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 from typing import List, Optional
@@ -324,6 +325,56 @@ async def create_booking(body: BookBody, background: BackgroundTasks, user=Depen
     booking["tickets"] = clean(tickets)
     booking["invoice"] = clean(invoice) if invoice else None
     return booking
+
+
+def _wh_entity(payload: dict) -> dict:
+    p = payload.get("payload") or {}
+    for k in ("payment", "refund", "order"):
+        if isinstance(p.get(k), dict):
+            return p[k].get("entity", {}) or {}
+    return {}
+
+
+async def _handle_webhook(event: str, entity: dict):
+    if event == "payment.captured":
+        oid, pid = entity.get("order_id"), entity.get("id")
+        if oid:
+            await db.payment_orders.update_one({"order_id": oid}, {"$set": {"webhook_status": "captured", "payment_id": pid, "captured_at": now_iso()}})
+            await db.bookings.update_one({"razorpay_order_id": oid}, {"$set": {"payment_status": "paid"}})
+    elif event == "payment.failed":
+        oid = entity.get("order_id")
+        if oid:
+            await db.payment_orders.update_one({"order_id": oid}, {"$set": {"webhook_status": "failed", "updated_at": now_iso()}})
+    elif event in ("refund.created", "refund.processed"):
+        pid = entity.get("payment_id")
+        if pid:
+            b = await db.bookings.find_one({"razorpay_payment_id": pid}, {"_id": 0})
+            if b and b.get("status") != "refunded":
+                await db.bookings.update_one({"id": b["id"]}, {"$set": {"status": "refunded", "payment_status": "refunded", "refunded_at": now_iso()}})
+                await notify(b["user_id"], "inapp", "booking", "Refund processed", f"Your payment for {b.get('event_title', 'your booking')} has been refunded.")
+
+
+@router.post("/payments/webhook")
+async def razorpay_webhook(request: Request):
+    """Razorpay webhook for out-of-band reconciliation (payment.captured/failed, refunds).
+    Verifies X-Razorpay-Signature with RAZORPAY_WEBHOOK_SECRET; idempotent."""
+    raw = await request.body()
+    if not payments.webhook_enabled():
+        raise HTTPException(503, "Webhook is not configured.")
+    if not payments.verify_webhook_signature(raw, request.headers.get("X-Razorpay-Signature", "")):
+        raise HTTPException(400, "Invalid webhook signature.")
+    try:
+        payload = json.loads(raw)
+    except Exception:
+        raise HTTPException(400, "Invalid webhook payload.")
+    event = payload.get("event", "")
+    entity = _wh_entity(payload)
+    dedupe = f"{event}:{entity.get('id', '')}"
+    if await db.razorpay_webhooks.find_one({"key": dedupe}):
+        return {"status": "duplicate"}
+    await db.razorpay_webhooks.insert_one({"key": dedupe, "event": event, "created_at": now_iso()})
+    await _handle_webhook(event, entity)
+    return {"status": "ok"}
 
 
 @router.get("/bookings")

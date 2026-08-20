@@ -148,10 +148,31 @@ async def send_ticket_email(*, to: str, name: str, booking: dict, tickets: list,
     rows = (f'<tr><td style="padding:6px 0;color:#555">When</td><td style="text-align:right;font-weight:600">{escape(booking.get("show_date",""))} · {escape(booking.get("show_time","") or "TBA")}</td></tr>'
             f'<tr><td style="padding:6px 0;color:#555">Where</td><td style="text-align:right;font-weight:600">{escape(booking.get("venue",""))}, {escape(booking.get("city",""))}</td></tr>'
             f'<tr><td style="padding:6px 0;color:#555">Tickets</td><td style="text-align:right;font-weight:600">{count}</td></tr>')
+    receipt_html = ""
+    if paid:
+        inv = booking.get("invoice_number") or booking.get("invoice_id") or ""
+        li_rows = "".join(
+            f'<tr><td style="padding:3px 0;color:#555">{escape(str(it.get("name", "Ticket")))} × {it.get("qty", 1)}</td><td></td></tr>'
+            for it in (booking.get("line_items") or []))
+        totals = f'<tr><td style="padding:3px 0;color:#555">Subtotal</td><td style="text-align:right">₹{booking.get("subtotal", 0)}</td></tr>'
+        if booking.get("discount"):
+            totals += f'<tr><td style="padding:3px 0;color:#555">Discount</td><td style="text-align:right">-₹{booking.get("discount")}</td></tr>'
+        if booking.get("convenience_fee"):
+            totals += f'<tr><td style="padding:3px 0;color:#555">Convenience fee</td><td style="text-align:right">₹{booking.get("convenience_fee")}</td></tr>'
+        if booking.get("gst"):
+            totals += f'<tr><td style="padding:3px 0;color:#555">GST</td><td style="text-align:right">₹{booking.get("gst")}</td></tr>'
+        heading = "Payment receipt" + (f" · {escape(str(inv))}" if inv else "")
+        receipt_html = (f'<h3 style="font-size:15px;margin:18px 0 6px">{heading}</h3>'
+                        f'<table role="presentation" width="100%" style="border:1px solid #eee;border-radius:8px;padding:10px 14px;margin:0 0 18px;font-family:Arial,sans-serif;font-size:13px">'
+                        f'{li_rows}{totals}'
+                        f'<tr><td style="padding:8px 0 0;font-weight:700;border-top:1px solid #eee">Total paid</td>'
+                        f'<td style="text-align:right;font-weight:700;border-top:1px solid #eee">₹{booking.get("total", 0)}</td></tr>'
+                        f'</table>')
     inner = (f'<p>Hi {escape(name or "there")},</p>'
              f'<h2 style="font-size:20px;margin:8px 0 6px">Your tickets are confirmed 🎟️</h2>'
              f'<p style="margin:0 0 14px">Booking for <strong>{ev}</strong>{occ_part} is confirmed{paid_line}</p>'
              f'<table role="presentation" width="100%" style="border:1px solid #eee;border-radius:8px;padding:10px 14px;margin:0 0 18px;font-family:Arial,sans-serif;font-size:14px">{rows}</table>'
+             f'{receipt_html}'
              f'<p style="margin:0 0 16px">Your branded e-ticket (with QR) is attached as a PDF. '
              f'Show the QR at the entry gate.</p>')
     if app_url:

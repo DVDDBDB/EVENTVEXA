@@ -7,6 +7,8 @@ intermittent "Authentication failed" errors under load.
 """
 import os
 import time
+import hmac
+import hashlib
 import logging
 
 logger = logging.getLogger("eventra.payments")
@@ -71,3 +73,14 @@ def verify_signature(order_id: str, payment_id: str, signature: str) -> bool:
 def refund(payment_id: str, amount_paise: int | None = None) -> dict:
     data = {"amount": int(amount_paise)} if amount_paise else {}
     return _new_client().payment.refund(payment_id, data)
+
+
+def webhook_enabled() -> bool:
+    return bool(WEBHOOK_SECRET)
+
+
+def verify_webhook_signature(raw_body: bytes, signature: str) -> bool:
+    if not WEBHOOK_SECRET or not signature:
+        return False
+    expected = hmac.new(WEBHOOK_SECRET.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
