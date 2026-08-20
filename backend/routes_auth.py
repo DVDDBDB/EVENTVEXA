@@ -1,8 +1,9 @@
 from fastapi import APIRouter, HTTPException, Depends, Request
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 import re
 import os
+import time
 import httpx
 
 from core import (db, gen_id, now, now_iso, get_config, get_current_user, create_token,
@@ -260,6 +261,84 @@ async def google_auth(body: GoogleBody):
     await audit_log(fresh["id"], "auth.google_login", "user", fresh["id"])
     token = create_token(fresh["id"], fresh["role"], email)
     return {"token": token, "user": _public_user(fresh)}
+
+
+MSG91_VERIFY_URL = "https://api.msg91.com/api/v5/widget/verifyAccessToken"
+_MSG91_RL = {}
+
+
+def _rate_limit(request: Request, key="msg91", limit=10, window=60):
+    ip = request.client.host if request.client else "?"
+    k = f"{key}:{ip}"
+    t = time.time()
+    hits = [x for x in _MSG91_RL.get(k, []) if t - x < window]
+    if len(hits) >= limit:
+        raise HTTPException(429, "Too many attempts. Please wait a minute and try again.")
+    hits.append(t)
+    _MSG91_RL[k] = hits
+
+
+def _norm_mobile_candidates(raw: str):
+    digits = re.sub(r"\D", "", raw or "")
+    if len(digits) < 10:
+        return []
+    last10 = digits[-10:]
+    return list({digits, "+" + digits, last10, "+" + last10, "91" + last10, "+91" + last10})
+
+
+def _extract_msg91_mobile(data: dict):
+    if not isinstance(data, dict):
+        return None
+    inner = data.get("data") if isinstance(data.get("data"), dict) else {}
+    for v in [data.get("mobile"), data.get("identifier"), inner.get("mobile"),
+              inner.get("identifier"), data.get("message")]:
+        if isinstance(v, str) and len(re.sub(r"\D", "", v)) >= 10:
+            return v
+    return None
+
+
+class Msg91Body(BaseModel):
+    access_token: str = Field(min_length=1, max_length=4096)
+
+
+@router.post("/auth/msg91/verify")
+async def msg91_verify(body: Msg91Body, request: Request):
+    """Verify an MSG91 Web-OTP-Widget access token server-side, then log the
+    matching EventVerse user in with the normal JWT session. No auto-provisioning."""
+    _rate_limit(request)
+    auth_key = os.environ.get("MSG91_AUTH_KEY")
+    if not auth_key:
+        raise HTTPException(503, "Mobile OTP login is not configured. Please contact the administrator.")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.post(MSG91_VERIFY_URL,
+                                  headers={"authkey": auth_key, "Content-Type": "application/json",
+                                           "Accept": "application/json"},
+                                  json={"access-token": body.access_token})
+    except httpx.HTTPError:
+        raise HTTPException(502, "Could not reach the OTP verification service. Please try again.")
+    try:
+        data = r.json()
+    except ValueError:
+        raise HTTPException(502, "OTP verification service returned an unexpected response.")
+    verified = r.is_success and (
+        data.get("type") == "success"
+        or str(data.get("status", "")).lower() in ("success", "verified", "true")
+        or data.get("verified") is True)
+    if not verified:
+        raise HTTPException(401, "OTP verification failed. Please request a new code.")
+    raw_mobile = _extract_msg91_mobile(data)
+    if not raw_mobile:
+        raise HTTPException(502, "OTP verified but the mobile number could not be read.")
+    user = await db.users.find_one({"mobile": {"$in": _norm_mobile_candidates(raw_mobile)}}, {"_id": 0})
+    if not user:
+        raise HTTPException(404, "This mobile number is not registered with EventVerse. Please contact the administrator.")
+    if user.get("status") == "blocked":
+        raise HTTPException(403, "Your account is blocked. Please contact the administrator.")
+    token = create_token(user["id"], user["role"], user.get("email"))
+    await db.users.update_one({"id": user["id"]}, {"$set": {"mobile_verified": True, "updated_at": now_iso()}})
+    await audit_log(user["id"], "auth.msg91_login", "user", user["id"])
+    return {"token": token, "user": _public_user(user)}
 
 
 @router.get("/auth/me")

@@ -121,6 +121,13 @@ Backend verified e2e via curl (all endpoints pass, real Gemini + OpenAI TTS). Fr
 
 Integrations added: **OpenAI Text-to-Speech** via emergentintegrations (`OpenAITextToSpeech`, model `tts-1`) using the Emergent Universal Key.
 
+## Phase 9 — MSG91 Mobile-OTP Login + Razorpay diagnosis (2026-06)
+- **Razorpay "test not work" — ROOT CAUSE FOUND (credentials, not code)**: reproduced `payments.create_order` → Razorpay returns **"Authentication failed" (HTTP 401)** for the configured `rzp_test_TRV…` key pair. The pair is invalid/mismatched; the retry loop was masking it as throttling. **Fix = a valid Test-Mode Key ID + Secret** in `backend/.env` (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`). Awaiting real values from user. No code change needed once valid keys are set.
+- **MSG91 mobile-number OTP login (implemented, awaiting secrets)**:
+  - Backend `POST /api/auth/msg91/verify` (`routes_auth.py`): verifies the widget access token server-side via `https://api.msg91.com/api/v5/widget/verifyAccessToken` with `authkey: MSG91_AUTH_KEY` + JSON `{"access-token": ...}`, 10s timeout; on success extracts+normalises the verified mobile (India `91`), finds the existing user, issues the **normal EventVerse JWT** via `create_token`, returns `{token, user}`. Reused existing auth/session/roles. **No auto-provisioning** — unregistered numbers get "This mobile number is not registered with EventVerse. Please contact the administrator." Basic per-IP rate limiting; never logs OTPs/tokens/authkey. Verified: 503 (no key), 422 (empty token).
+  - Frontend: `lib/msg91.js` loads the MSG91 Web OTP Widget SDK (`otp-provider.js`, `exposeMethods:false`, default hosted UI); AuthContext `msg91Verify`; login page **"Continue with Mobile OTP"** button (`AuthPage.jsx`) replaces the old simulated mobile-login CTA (simulated backend endpoints preserved). Google reCAPTCHA remains handled by the widget.
+  - **Env (values pending from user)**: backend `MSG91_AUTH_KEY` (backend-only, never exposed); frontend `REACT_APP_MSG91_WIDGET_ID`, `REACT_APP_MSG91_WIDGET_TOKEN` (CRA prefix — app is Create-React-App, not Vite). All added as empty placeholders.
+
 ## Known follow-ups (P2, non-blocking)
 - `PUT /api/organizer/events/{id}` is destructive on partial payloads (editor always sends full doc, so fine in practice) — add merge semantics.
 - `_settlement_summary` loads bookings in memory; move to aggregation before scale.

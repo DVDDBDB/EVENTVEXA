@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { toast } from "sonner";
 import api, { apiErr } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { startMsg91Login } from "../lib/msg91";
 
 const COUNTRY_CODES = [
   { code: "+91", name: "India" },
@@ -25,7 +26,7 @@ const composeMobile = (code, num) => code + (num || "").replace(/\D/g, "").repla
 export default function AuthPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { user, login, register, verifyOtp, mobileSignup, mobileVerify } = useAuth();
+  const { user, login, register, verifyOtp, mobileSignup, mobileVerify, msg91Verify } = useAuth();
   const [mode, setMode] = useState(params.get("mode") === "register" ? "register" : "login");
   const [role, setRole] = useState(params.get("role") === "organizer" ? "organizer" : "customer");
   const [regMethod, setRegMethod] = useState("email"); // email | mobile
@@ -145,6 +146,18 @@ export default function AuthPage() {
     setLoading(true);
     try { const u = await mobileVerify(form.mobile, form.otp); toast.success("Logged in!"); routeAfterAuth(u); }
     catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
+  };
+
+  const doMsg91 = async () => {
+    setLoading(true);
+    try {
+      const accessToken = await startMsg91Login();
+      const u = await msg91Verify(accessToken);
+      toast.success("Logged in!");
+      routeAfterAuth(u);
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || e?.message || "Mobile OTP login failed. Please try again.");
+    } finally { setLoading(false); }
   };
 
   const googleLogin = () => {
@@ -308,8 +321,8 @@ export default function AuthPage() {
                   <GoogleLogo weight="bold" size={18} className="mr-2" /> Continue with Google
                 </Button>
                 {mode === "login" && (
-                  <Button variant="outline" onClick={() => { setMode("mobile"); setDevOtp(""); setForm((f) => ({ ...f, otp: "" })); }} data-testid="mobile-login-btn" className="w-full h-11 rounded-full border-foreground/20">
-                    <DeviceMobile weight="bold" size={18} className="mr-2" /> Log in with mobile OTP
+                  <Button variant="outline" onClick={doMsg91} disabled={loading} data-testid="msg91-mobile-otp-btn" className="w-full h-11 rounded-full border-foreground/20">
+                    <DeviceMobile weight="bold" size={18} className="mr-2" /> Continue with Mobile OTP
                   </Button>
                 )}
               </>
