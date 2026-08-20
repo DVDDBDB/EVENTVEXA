@@ -62,16 +62,9 @@ SERVICES = [
 
 
 async def run_seed():
-    # ---- one-time reset for the Phase-2 occurrence schema ----
-    marker = await db.config.find_one({"key": "seed_version"})
-    if not marker or marker.get("value") != SEED_VERSION:
-        for coll in ("events", "bookings", "tickets", "invoices", "waitlists", "invites",
-                     "approval_requests", "checkers", "service_orders", "ai_sessions",
-                     "guests", "reviews", "likes", "wishlists", "event_coupons", "coupon_redemptions",
-                     "wallet_transactions", "wa_templates"):
-            await db[coll].delete_many({})
-        await db.config.update_one({"key": "seed_version"}, {"$set": {"value": SEED_VERSION}}, upsert=True)
-        logger.info(f"Seed reset for {SEED_VERSION}")
+    # Idempotent seed — NEVER deletes existing data. Demo/reference data below is
+    # inserted only when its collection is empty, so redeploys are safe for production.
+    await db.config.update_one({"key": "seed_version"}, {"$set": {"value": SEED_VERSION}}, upsert=True)
 
     # ---- admin ----
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@eventra.example").lower()

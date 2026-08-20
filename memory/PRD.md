@@ -134,6 +134,12 @@ Integrations added: **OpenAI Text-to-Speech** via emergentintegrations (`OpenAIT
 - **Payment receipt email**: `send_ticket_email` now includes a branded **Payment receipt** block (invoice number, line items, subtotal/discount/convenience fee/GST, Total paid) for paid bookings — auto-sent via the existing `deliver_tickets` background task right after payment. Verified via render test.
 - **MSG91**: **LIVE (2026-06)** — `MSG91_AUTH_KEY` set; `/api/auth/msg91/verify` now returns 401 for invalid tokens (no longer 503), confirming the request reaches `control.msg91.com`. Full login requires a genuine widget OTP (browser). Webhook secret still not provided → webhook stays in safe 503 mode.
 
+## Deployment readiness (2026-06)
+Ran deployment_agent → **PASS, zero blockers**. Fixed two blockers first:
+- **seed.py made non-destructive**: removed the startup `delete_many` wipe of 18 collections on `SEED_VERSION` change; `run_seed()` is now idempotent (inserts demo/reference data only when a collection is empty) — safe for existing production data on redeploy.
+- **.gitignore**: removed `.env`/`.env.*`/`*.env` so env files are committed for platform deployment (kept `credentials.json`, `*.key` ignored).
+Verified: no hardcoded secrets, backend 0.0.0.0:8001 + `/api` routes, frontend uses `REACT_APP_BACKEND_URL`, CORS OK, compile OK. **Deploy is user-triggered** via the platform Deploy button; live site `eventverse.raybotixdigital.online` updates on next deploy.
+
 ## Known follow-ups (P2, non-blocking)
 - `PUT /api/organizer/events/{id}` is destructive on partial payloads (editor always sends full doc, so fine in practice) — add merge semantics.
 - `_settlement_summary` loads bookings in memory; move to aggregation before scale.
