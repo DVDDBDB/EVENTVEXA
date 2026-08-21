@@ -257,6 +257,14 @@ async def google_auth(body: GoogleBody):
                                                       "reason": "Welcome bonus", "points": bonus,
                                                       "status": "available", "created_at": now_iso()})
             await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": bonus}})
+        try:
+            await send_generic_email(email, name, "Welcome to Eventra", [
+                "Your account is ready — you signed in with Google.",
+                "Discover events, book tickets and manage your bookings anytime.",
+                "Need a hand? Just reply to this email or open Live Support in the app.",
+            ])
+        except Exception:
+            pass
     fresh = await db.users.find_one({"email": email})
     await audit_log(fresh["id"], "auth.google_login", "user", fresh["id"])
     token = create_token(fresh["id"], fresh["role"], email)

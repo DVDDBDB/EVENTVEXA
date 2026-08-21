@@ -153,6 +153,12 @@ User asked to add it; it was already fully implemented per the Emergent Auth pla
 - `AuthContext` skips `/auth/me` when URL has `session_id=`; `App.js` routes to `AuthCallback` via reactive `useLocation().hash`.
 - Verified: invalid `session_id` → 401. Real Google consent flow can't be automated.
 
+## Email notifications via Emergent-managed Resend (2026-06)
+User asked for emails on ticket-booked, Google registration, and payment; provided a raw Resend key — **not used/stored** because email is the Emergent-managed integration (`EMERGENT_EMAIL_KEY` → `integrations.emergentagent.com`), already active.
+- **Ticket booked + payment**: already emailed via `deliver_tickets` → `send_ticket_email` (includes the Payment receipt block) right after a paid booking.
+- **Email/password registration**: already emails "Welcome to Eventra" after OTP verify (`routes_auth.py` ~L169).
+- **Google sign-up (NEW)**: `routes_auth.google_auth` now sends a welcome email via `send_generic_email` for newly-created Google users only (fire-and-forget, won't block login). Verified: backend healthy, `/api/auth/google` invalid session → 401, managed email key present. Actual Google welcome email can only be exercised via a real Google consent login.
+
 ## Known follow-ups (P2, non-blocking)
 - `PUT /api/organizer/events/{id}` is destructive on partial payloads (editor always sends full doc, so fine in practice) — add merge semantics.
 - `_settlement_summary` loads bookings in memory; move to aggregation before scale.
