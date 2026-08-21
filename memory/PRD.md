@@ -153,10 +153,8 @@ User asked to add it; it was already fully implemented per the Emergent Auth pla
 - `AuthContext` skips `/auth/me` when URL has `session_id=`; `App.js` routes to `AuthCallback` via reactive `useLocation().hash`.
 - Verified: invalid `session_id` → 401. Real Google consent flow can't be automated.
 
-## Email notifications via Emergent-managed Resend (2026-06)
-User asked for emails on ticket-booked, Google registration, and payment; provided a raw Resend key — **not used/stored** because email is the Emergent-managed integration (`EMERGENT_EMAIL_KEY` → `integrations.emergentagent.com`), already active.
-- **Ticket booked + payment**: already emailed via `deliver_tickets` → `send_ticket_email` (includes the Payment receipt block) right after a paid booking.
-- **Email/password registration**: already emails "Welcome to Eventra" after OTP verify (`routes_auth.py` ~L169).
+## Email notifications via direct Resend API (2026-06)
+Transport swapped from Emergent-managed email to the **direct Resend REST API** (`POST https://api.resend.com/emails`, `Authorization: Bearer RESEND_API_KEY`). Env (backend-only): `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_REPLY_TO`. `send_email` keeps its signature + `_assert_safe_email` validation, returns the Resend email id on success / None with safe logging on failure. Removed `EMERGENT_EMAIL_KEY`/`integrations.emergentagent.com`. Verified by testing_agent (iteration_7, backend 100%: tests/test_resend_email.py 3/3 + tests/test_resend_email_deep.py 29/29). ⚠️ `RESEND_FROM_EMAIL` is `onboarding@resend.dev` (delivers only to the account owner) — must be replaced with a Resend-verified domain sender for real delivery to all recipients.
 - **Google sign-up (NEW)**: `routes_auth.google_auth` now sends a welcome email via `send_generic_email` for newly-created Google users only (fire-and-forget, won't block login). Verified: backend healthy, `/api/auth/google` invalid session → 401, managed email key present. Actual Google welcome email can only be exercised via a real Google consent login.
 
 ## Known follow-ups (P2, non-blocking)

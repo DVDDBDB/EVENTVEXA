@@ -9,10 +9,11 @@ from urllib.parse import urlparse
 
 logger = logging.getLogger("eventra.email")
 
-EMAIL_BASE_URL = "https://integrations.emergentagent.com"
-EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY", "")
+RESEND_API_URL = "https://api.resend.com/emails"
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+RESEND_FROM_EMAIL = os.environ.get("RESEND_FROM_EMAIL", "")
+RESEND_REPLY_TO = os.environ.get("RESEND_REPLY_TO")
 EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "Eventra")
-EMAIL_REPLY_TO = os.environ.get("EMAIL_REPLY_TO")
 
 _SHORTENERS = ("bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "goo.gl", "rebrand.ly")
 _CRED_ASK = ("reply with your password", "reply with the code", "send your password", "cvv",
@@ -89,19 +90,24 @@ def _assert_safe_email(subject: str, html: str) -> None:
 
 async def send_email(*, to: str, subject: str, html: str, attachments: list | None = None) -> str | None:
     _assert_safe_email(subject, html)
-    payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
+    if not RESEND_API_KEY or not RESEND_FROM_EMAIL:
+        logger.error("Email not sent: RESEND_API_KEY / RESEND_FROM_EMAIL not configured")
+        return None
+    sender = f"{EMAIL_FROM_NAME} <{RESEND_FROM_EMAIL}>" if EMAIL_FROM_NAME else RESEND_FROM_EMAIL
+    payload = {"from": sender, "to": [to], "subject": subject, "html": html}
+    if RESEND_REPLY_TO:
+        payload["reply_to"] = RESEND_REPLY_TO
     if attachments:
-        payload["attachments"] = attachments
-    if EMAIL_REPLY_TO:
-        payload["contact_email"] = EMAIL_REPLY_TO
+        payload["attachments"] = [{"filename": a["filename"], "content": a["content"]} for a in attachments]
     try:
         async with httpx.AsyncClient(timeout=30) as c:
-            resp = await c.post(f"{EMAIL_BASE_URL}/api/v1/email/send",
-                                headers={"X-Email-Key": EMAIL_KEY}, json=payload)
+            resp = await c.post(RESEND_API_URL,
+                                headers={"Authorization": f"Bearer {RESEND_API_KEY}",
+                                         "Content-Type": "application/json"}, json=payload)
         resp.raise_for_status()
         return resp.json().get("id")
     except Exception as e:
-        logger.error(f"Email send error to {to}: {e}")
+        logger.error(f"Resend email send error to {to}: {e}")
         return None
 
 

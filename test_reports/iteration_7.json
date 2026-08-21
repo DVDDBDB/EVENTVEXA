@@ -1,0 +1,41 @@
+{
+  "summary": "Backend-only verification of the Emergent-email -> direct Resend API transport swap in /app/backend/email_service.py. Ran the main agent's regression suite (3/3 PASS) and authored an independent deep verification suite (29/29 PASS) covering exact payload/header shape, reply_to gating, attachment normalisation, missing-config short-circuit (no HTTP), 4xx/5xx handling, safety-validation ordering, residual-Emergent-reference grep and frontend key-leak scan. Backend service is running and imports email_service cleanly with config populated at import time. No real outbound emails were triggered (httpx fully stubbed). Core implementation matches the spec; only configuration/hygiene issues remain.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "backend/.env", "issue": "Dead credential EMERGENT_EMAIL_KEY=ek_f48685... is still present in /app/backend/.env even though the spec asked to remove EMERGENT_EMAIL_KEY. It is unused by code (grep of email_service.py and all backend modules is clean) but should be deleted."},
+      {"endpoint": "backend/.env RESEND_FROM_EMAIL", "issue": "Sender is onboarding@resend.dev (Resend's shared test sender). Resend only delivers from it to the account owner's own address; every other recipient gets a 4xx and send_email silently returns None. Needs a verified sending domain before any real email flow (OTP, tickets, reminders) works in preview/prod."},
+      {"endpoint": "email_service.send_email", "issue": "Failures are swallowed (returns None) with only a log line; callers (routes_auth OTP, delivery_service tickets, routes_cron reminders) cannot distinguish 'not configured' from 'Resend rejected'. Consider surfacing a status/error to callers so OTP flows don't appear to succeed when no mail was sent."},
+      {"endpoint": "email_service.send_email", "issue": "Broad `except Exception` also swallows programming errors (e.g. KeyError from a malformed attachment dict) and there is no retry/backoff for Resend 429/5xx transient failures."},
+      {"endpoint": "/app/memory/PRD.md:157", "issue": "Stale documentation still claims email uses the Emergent-managed integration (EMERGENT_EMAIL_KEY -> integrations.emergentagent.com) and that the Resend key is 'not used/stored'. Should be updated to the direct Resend transport."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_resend_email.py",
+    "/app/backend/tests/test_resend_email_deep.py"
+  ],
+  "action_items": [
+    "Remove EMERGENT_EMAIL_KEY from /app/backend/.env (dead credential, spec required removal).",
+    "Replace RESEND_FROM_EMAIL=onboarding@resend.dev with an address on a Resend-verified domain before enabling real email delivery; otherwise all sends to non-owner recipients fail silently.",
+    "Update /app/memory/PRD.md line 157 which still documents the Emergent email integration.",
+    "Optional: return/propagate a send failure reason instead of bare None, and add retry for Resend 429/5xx."
+  ],
+  "critical_code_review_comments": [
+    "send_email correctly calls _assert_safe_email(subject, html) before both the config check and the HTTP call - verified by test (ValueError raised even when RESEND_API_KEY is empty).",
+    "Payload is exactly {from, to, subject, html} with reply_to added only when RESEND_REPLY_TO is truthy and attachments normalised to {filename, content} (extra caller keys are stripped) - matches Resend REST snake_case contract.",
+    "Config constants are read at module import; server.py calls load_dotenv() at line 9 before importing routes (which import email_service), so the key is populated - verified in-process. Keep this ordering; moving the imports above load_dotenv would silently disable email.",
+    "RESEND_API_KEY is backend-only: no occurrence of RESEND_API_KEY, the literal key value, or any re_* token in /app/frontend/src or /app/frontend/.env."
+  ],
+  "updated_files": ["/app/backend/tests/test_resend_email_deep.py"],
+  "success_rate": {"backend": "100%", "frontend": "not tested (backend-only request)"},
+  "seed_data_creation": "None. All HTTP calls stubbed; no outbound email sent.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Resend transport is verified at unit level only (httpx stubbed). No live Resend send has been exercised, and it cannot be until RESEND_FROM_EMAIL points at a verified domain (currently onboarding@resend.dev). Regression suites: tests/test_resend_email.py (3 checks) and tests/test_resend_email_deep.py (29 checks) - both run standalone with `cd /app/backend && PYTHONPATH=/app/backend python3 tests/<file>` and print RESULT: ALL PASS. Note /api/health and /api/status do not exist; /api/ returns 200 for liveness.",
+  "rca_of_the_issue": "No defect found in the transport swap itself. The remaining risk is configuration: onboarding@resend.dev restricts delivery to the Resend account owner, so production sends will return 4xx and send_email's blanket except-and-return-None will make the failure invisible to callers."
+}
