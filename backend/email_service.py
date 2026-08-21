@@ -104,8 +104,10 @@ async def send_email(*, to: str, subject: str, html: str, attachments: list | No
             resp = await c.post(RESEND_API_URL,
                                 headers={"Authorization": f"Bearer {RESEND_API_KEY}",
                                          "Content-Type": "application/json"}, json=payload)
-        resp.raise_for_status()
-        return resp.json().get("id")
+        if 200 <= resp.status_code < 300:
+            return resp.json().get("id")
+        logger.error(f"Resend send failed to {to}: HTTP {resp.status_code}")
+        return None
     except Exception as e:
         logger.error(f"Resend email send error to {to}: {e}")
         return None
