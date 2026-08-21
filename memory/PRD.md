@@ -146,6 +146,13 @@ Root cause: the deployed live site was running an OLD build (made before the MSG
 - Verified on preview by testing_agent (iteration_6, 100%/100%): OTP button loads MSG91 widget (no "not configured"), `/api/payments/config` → live key, `/api/auth/msg91/verify` invalid token → 401. Regression test: `backend/tests/backend_test_msg91_razorpay.py`.
 - ⚠️ Preview now uses LIVE Razorpay (real charges). To go live on `eventverse.raybotixdigital.online`: **redeploy** so the new build picks up these env values.
 
+## Emergent Google sign-in — already integrated (verified 2026-06)
+User asked to add it; it was already fully implemented per the Emergent Auth playbook — not duplicated.
+- `AuthPage.googleLogin` → `auth.emergentagent.com` with `window.location.origin` redirect (no hardcoding), role carried in query.
+- `AuthCallback.jsx` exchanges `session_id` (useRef guard) → `POST /api/auth/google` → Emergent `session-data` API → find/create user + `google_linked` + JWT → route by role.
+- `AuthContext` skips `/auth/me` when URL has `session_id=`; `App.js` routes to `AuthCallback` via reactive `useLocation().hash`.
+- Verified: invalid `session_id` → 401. Real Google consent flow can't be automated.
+
 ## Known follow-ups (P2, non-blocking)
 - `PUT /api/organizer/events/{id}` is destructive on partial payloads (editor always sends full doc, so fine in practice) — add merge semantics.
 - `_settlement_summary` loads bookings in memory; move to aggregation before scale.
