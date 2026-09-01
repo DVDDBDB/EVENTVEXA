@@ -181,6 +181,14 @@ Transport swapped from Emergent-managed email to the **direct Resend REST API** 
 - Consider deferring WhatsApp wallet charge until after successful enqueue (compensating credit).
 - Surface wallet balance in organizer header + low-balance nudge.
 
+## Change Mobile — real SMS OTP via MSG91 (2026-06)
+The profile "Change Mobile" flow now sends a **real SMS OTP** instead of a demo code.
+- `routes_auth.send_sms_otp()` posts our locally-generated OTP to MSG91 v5 Send-OTP API (`https://control.msg91.com/api/v5/otp`, `authkey` + `MSG91_OTP_TEMPLATE_ID` in query, custom `otp` value). Returns True only on `type=success`; never raises (fail-safe).
+- `_issue_otp(..., send=False)` added so the endpoint generates+stores the OTP locally (verification unchanged via `_verify_otp`) while delivery is handled by MSG91.
+- `POST /auth/change-contact/request` (mobile branch): dedupe check on new number, sends real SMS, and **no longer returns `dev_otp`** on success (falls back to `dev_otp` only if SMS delivery is unavailable). Email branch unchanged (still returns dev_otp).
+- Env: added `MSG91_OTP_TEMPLATE_ID=6a9663c2c8b1cf4507077732` (backend/.env). Verified: `send_sms_otp` → True, no error logs, success response has no dev_otp. No UI changes.
+- ⚠️ Live domain must be redeployed to pick up the new env var.
+
 ## MOCKED / SIMULATED (pre-Phase-4, historical)
 
 ## Testing

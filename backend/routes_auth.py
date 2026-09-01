@@ -4,7 +4,10 @@ from typing import Optional
 import re
 import os
 import time
+import logging
 import httpx
+
+logger = logging.getLogger("eventra.auth")
 
 from core import (db, gen_id, now, now_iso, get_config, get_current_user, create_token,
                   hash_password, verify_password, audit_log, notify, clean, gen_otp)
@@ -73,7 +76,7 @@ class ChangeContactVerify(BaseModel):
     otp: str
 
 
-async def _issue_otp(identifier, purpose, channel, name="", email=None):
+async def _issue_otp(identifier, purpose, channel, name="", email=None, send=True):
     cfg = await get_config()
     code = gen_otp()
     await db.otps.update_many({"identifier": identifier, "purpose": purpose, "used": False},
@@ -84,10 +87,11 @@ async def _issue_otp(identifier, purpose, channel, name="", email=None):
         "code": code, "attempts": 0, "used": False, "resend_count": 0,
         "created_at": now_iso(), "expires_ts": exp, "last_sent_ts": now().timestamp(),
     })
-    if channel == "email" and email:
-        await send_otp_email(email, name, code, purpose.replace("_", " "))
-    else:
-        await notify(identifier, channel, purpose, "Your verification code", f"Your {purpose} OTP is {code}")
+    if send:
+        if channel == "email" and email:
+            await send_otp_email(email, name, code, purpose.replace("_", " "))
+        else:
+            await notify(identifier, channel, purpose, "Your verification code", f"Your {purpose} OTP is {code}")
     return code
 
 
@@ -272,7 +276,40 @@ async def google_auth(body: GoogleBody):
 
 
 MSG91_VERIFY_URL = "https://control.msg91.com/api/v5/widget/verifyAccessToken"
+MSG91_SEND_OTP_URL = "https://control.msg91.com/api/v5/otp"
 _MSG91_RL = {}
+
+
+def _msg91_number(raw: str) -> str:
+    digits = re.sub(r"\D", "", raw or "")
+    if len(digits) == 10:
+        digits = "91" + digits
+    return digits
+
+
+async def send_sms_otp(mobile: str, code: str) -> bool:
+    """Deliver a real SMS OTP via MSG91 v5 Send-OTP API (sends our own generated
+    code). Returns True only on a MSG91 success response; never raises."""
+    auth_key = os.environ.get("MSG91_AUTH_KEY")
+    template_id = os.environ.get("MSG91_OTP_TEMPLATE_ID")
+    number = _msg91_number(mobile)
+    if not auth_key or not template_id or len(number) < 11:
+        return False
+    params = {"template_id": template_id, "mobile": number, "otp": code,
+              "authkey": auth_key, "otp_expiry": 10}
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.post(MSG91_SEND_OTP_URL, params=params, json={},
+                                  headers={"Accept": "application/json"})
+        data = r.json() if r.content else {}
+    except (httpx.HTTPError, ValueError) as e:
+        logger.error(f"MSG91 send OTP transport error: {e}")
+        return False
+    if r.is_success and isinstance(data, dict) and str(data.get("type", "")).lower() == "success":
+        return True
+    logger.error("MSG91 send OTP failed: HTTP %s type=%s",
+                 r.status_code, (data.get("type") if isinstance(data, dict) else "?"))
+    return False
 
 
 def _rate_limit(request: Request, key="msg91", limit=10, window=60):
@@ -407,11 +444,21 @@ async def change_contact_request(body: ChangeContactReq, user=Depends(get_curren
         dup = await db.users.find_one({"email": value, "id": {"$ne": user["id"]}})
         if dup:
             raise HTTPException(400, "This email is already in use.")
-    await db.users.update_one({"id": user["id"]}, {"$set": {f"pending_{body.field}": value}})
-    channel = "email" if body.field == "email" else "sms"
-    code = await _issue_otp(value, f"change_{body.field}", channel, user.get("name"),
-                            email=value if body.field == "email" else None)
-    return {"message": f"Verification code sent to your new {body.field}.", "dev_otp": code}
+        await db.users.update_one({"id": user["id"]}, {"$set": {"pending_email": value}})
+        code = await _issue_otp(value, "change_email", "email", user.get("name"), email=value)
+        return {"message": "Verification code sent to your new email.", "dev_otp": code}
+    # mobile → send a real SMS OTP via MSG91
+    dupm = await db.users.find_one({"mobile": {"$in": _norm_mobile_candidates(value)},
+                                    "id": {"$ne": user["id"]}})
+    if dupm:
+        raise HTTPException(400, "This mobile number is already in use.")
+    await db.users.update_one({"id": user["id"]}, {"$set": {"pending_mobile": value}})
+    code = await _issue_otp(value, "change_mobile", "sms", user.get("name"), send=False)
+    sent = await send_sms_otp(value, code)
+    if sent:
+        return {"message": "A verification code has been sent via SMS to your new mobile number."}
+    return {"message": "Verification code generated (SMS delivery is currently unavailable).",
+            "dev_otp": code}
 
 
 @router.post("/auth/change-contact/verify")
