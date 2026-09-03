@@ -1,0 +1,80 @@
+import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import * as SecureStore from "expo-secure-store";
+import api, { setAuthToken } from "../api/client";
+
+const TOKEN_KEY = "eventra_token";
+const AuthContext = createContext(null);
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const persist = async (t) => {
+    setAuthToken(t || null);
+    if (t) await SecureStore.setItemAsync(TOKEN_KEY, t);
+    else await SecureStore.deleteItemAsync(TOKEN_KEY);
+  };
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const { data } = await api.get("/auth/me");
+      setUser(data);
+      return data;
+    } catch {
+      await persist(null);
+      setUser(null);
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const t = await SecureStore.getItemAsync(TOKEN_KEY);
+        if (t) { setAuthToken(t); await refreshUser(); }
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [refreshUser]);
+
+  const applyAuth = async (data) => {
+    await persist(data.token);
+    setUser(data.user);
+    return data.user;
+  };
+
+  const login = async (email, password) => {
+    const { data } = await api.post("/auth/login", { email, password });
+    return applyAuth(data);
+  };
+  const register = async (payload) => {
+    const { data } = await api.post("/auth/register", payload);
+    return data;
+  };
+  const verifyOtp = async (email, otp) => {
+    const { data } = await api.post("/auth/verify-email-otp", { email, otp });
+    return applyAuth(data);
+  };
+  const msg91Verify = async (access_token) => {
+    const { data } = await api.post("/auth/msg91/verify", { access_token });
+    return applyAuth(data);
+  };
+  const googleIdToken = async (id_token, role) => {
+    const { data } = await api.post("/auth/google/id-token", { id_token, role: role || null });
+    return applyAuth(data);
+  };
+  const logout = async () => {
+    try { await api.post("/auth/logout"); } catch {}
+    await persist(null);
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, setUser, loading, login, register, verifyOtp, msg91Verify, googleIdToken, logout, refreshUser }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export const useAuth = () => useContext(AuthContext);

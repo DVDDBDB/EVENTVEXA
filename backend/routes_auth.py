@@ -305,6 +305,75 @@ async def google_auth(body: GoogleBody):
     return {"token": token, "user": _public_user(fresh)}
 
 
+class GoogleIdTokenBody(BaseModel):
+    id_token: str
+    role: Optional[str] = None
+
+
+GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
+
+
+@router.post("/auth/google/id-token")
+async def google_id_token_login(body: GoogleIdTokenBody):
+    """Mobile Google sign-in: verify a Google ID token (from Expo AuthSession) via
+    Google's tokeninfo endpoint, then find-or-create the user and issue our JWT."""
+    client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    if not client_id:
+        raise HTTPException(503, "Google sign-in is not configured. Please contact the administrator.")
+    allowed = {client_id}
+    for k in ("GOOGLE_ANDROID_CLIENT_ID", "GOOGLE_IOS_CLIENT_ID"):
+        v = os.environ.get(k)
+        if v:
+            allowed.add(v)
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.get(GOOGLE_TOKENINFO_URL, params={"id_token": body.id_token})
+        r.raise_for_status()
+        claims = r.json()
+    except Exception:
+        logger.error("Google id_token verification failed")
+        raise HTTPException(401, "Google sign-in failed. Please try again.")
+    if claims.get("aud") not in allowed or "accounts.google.com" not in str(claims.get("iss", "")):
+        raise HTTPException(401, "Google sign-in verification failed. Please try again.")
+    email = (claims.get("email") or "").lower().strip()
+    if not email:
+        raise HTTPException(401, "Google account has no email.")
+    user = await db.users.find_one({"email": email})
+    if user:
+        await db.users.update_one({"id": user["id"]}, {"$set": {
+            "google_linked": True, "email_verified": True,
+            "status": "active" if user.get("status") == "pending_verification" else user.get("status", "active"),
+            "profile_picture": user.get("profile_picture") or claims.get("picture"), "updated_at": now_iso()}})
+    else:
+        name = claims.get("name") or email.split("@")[0]
+        parts = name.split(" ", 1)
+        role = body.role if body.role in ("customer", "organizer") else "customer"
+        user = {"id": gen_id("user_"), "email": email, "password_hash": None, "role": role,
+                "first_name": parts[0], "last_name": parts[1] if len(parts) > 1 else "", "name": name,
+                "mobile": None, "mobile_verified": False, "email_verified": True, "google_linked": True,
+                "status": "active", "profile_picture": claims.get("picture"), "address": None,
+                "preferences": {}, "rewards_balance": 0, "created_at": now_iso(), "updated_at": now_iso()}
+        await db.users.insert_one(user)
+        cfg = await get_config()
+        bonus = cfg["rewards"].get("new_user_bonus", 0)
+        if bonus:
+            await db.rewards_transactions.insert_one({"id": gen_id(), "user_id": user["id"], "type": "earn",
+                                                      "reason": "Welcome bonus", "points": bonus,
+                                                      "status": "available", "created_at": now_iso()})
+            await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": bonus}})
+        try:
+            await send_generic_email(email, name, "Welcome to Eventra", [
+                "Your account is ready — you signed in with Google.",
+                "Discover events, book tickets and manage your bookings anytime.",
+            ], kind="welcome")
+        except Exception:
+            pass
+    fresh = await db.users.find_one({"email": email})
+    await audit_log(fresh["id"], "auth.google_login_mobile", "user", fresh["id"])
+    token = create_token(fresh["id"], fresh["role"], email)
+    return {"token": token, "user": _public_user(fresh)}
+
+
 MSG91_VERIFY_URL = "https://control.msg91.com/api/v5/widget/verifyAccessToken"
 MSG91_SEND_OTP_URL = "https://control.msg91.com/api/v5/otp"
 _MSG91_RL = {}

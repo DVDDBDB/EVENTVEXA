@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Eventra",
+    "slug": "eventra-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "eventra",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0A0A0B",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0A0A0B"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.eventra.mobile"
+    },
+    "android": {
+      "package": "com.eventra.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#0A0A0B",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "apiUrl": "https://eventverse.raybotixdigital.online",
+      "msg91WidgetId": "366873697335353338303238",
+      "msg91WidgetToken": "562133TjrGsoRa6a857558P1",
+      "googleClientId": "40709551994-f90pnscogjp8c36blch1to98h90q03ju.apps.googleusercontent.com",
+      "googleAndroidClientId": "",
+      "googleIosClientId": ""
+    }
+  }
+}

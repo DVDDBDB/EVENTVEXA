@@ -203,6 +203,16 @@ Two P1 backlog items delivered and verified (curl + webhook simulation + UI scre
 - **Branded HTML templates** (`email_service._wrap`): dark header now shows the Eventra **logo image** (`EMAIL_LOGO_URL`, fallback to red wordmark), a red (#E63946) accent bar, and a branded dark **footer** with "Visit Eventra" link, contact email (`SUPPORT_EMAIL`), and an Unsubscribe mailto. Applies to all emails (OTP, tickets/receipts, reminders, notifications, welcome).
 - **Env added** (backend/.env): `EMAIL_LOGO_URL`, `SUPPORT_EMAIL`, `RESEND_WEBHOOK_SECRET` (empty until user configures). ⚠️ Live domain must be redeployed to pick up new env + logic.
 
+## Phase 12 — Eventra Mobile App (Expo / React Native) (2026-06)
+Native mobile client built under `/app/mobile/` (Expo SDK 57, RN 0.86, React 19), reusing the existing FastAPI backend + MongoDB unchanged; brand kept Red (#E63946) + Black (#0A0A0B). Verified via `expo export` — full JS bundle (1006 modules → 2MB) compiles with zero resolution/syntax errors. Cannot render native in-container; user tests via Expo Go / dev build.
+- **All 3 auth methods**: email+password (login/register/email-OTP), Mobile OTP (MSG91 widget in `react-native-webview` → `/auth/msg91/verify`), Google (Expo AuthSession id-token → new backend `POST /api/auth/google/id-token`, verifies via Google tokeninfo, aud allowlist = GOOGLE_CLIENT_ID + optional GOOGLE_ANDROID/IOS_CLIENT_ID).
+- **Customer journey**: Discover (search + city chips), Event detail (occurrence + ticket qty steppers), Checkout (live `/bookings/quote` + coupon), **Razorpay Standard Checkout via WebView** (postMessage → `/bookings` with order/payment/signature), booking success, My Tickets (QR image), Ticket detail, My Bookings (grouped), Profile.
+- **Organizer**: Dashboard (`/organizer/dashboard`), My Events (`/organizer/events`), Analytics (`/organizer/analytics`), Profile.
+- **Admin**: Overview (`/admin/dashboard`), Users (`/admin/users`), Events (`/admin/events`), Email Log (`/admin/email-logs`), Profile.
+- **Nav/state**: role-based bottom tabs + native stacks; token in `expo-secure-store`; API base from `app.json extra.apiUrl` (live domain).
+- **Backend change**: added `POST /api/auth/google/id-token` (mobile Google) in `routes_auth.py` — no other backend changes; existing web flows untouched.
+- ⚠️ **Constraints**: Google sign-in needs a **dev build** (not stock Expo Go, SDK 57) + native client IDs + a redeploy so `/auth/google/id-token` exists on live (currently 404 on live until deploy, 401 locally = working). Razorpay uses LIVE keys → real charges.
+
 ## MOCKED / SIMULATED (pre-Phase-4, historical)
 
 ## Testing
