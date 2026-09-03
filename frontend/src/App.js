@@ -1,5 +1,5 @@
 import React from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "./components/ui/sonner";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { SocialProvider } from "./context/SocialContext";
@@ -59,6 +59,7 @@ import AdminCatalog from "./pages/admin/AdminCatalog";
 import AdminConfig from "./pages/admin/AdminConfig";
 import AdminContent from "./pages/admin/AdminContent";
 import AdminFinance from "./pages/admin/AdminFinance";
+import AdminEmails from "./pages/admin/AdminEmails";
 import AdminSupport from "./pages/admin/AdminSupport";
 import AdminChat from "./pages/admin/AdminChat";
 import AdminTutorial from "./pages/admin/AdminTutorial";
@@ -75,14 +76,12 @@ function RoleRoute({ role, children }) {
 }
 
 function AppRouter() {
-  const location = useLocation();
-  if (location.hash?.includes("session_id=")) return <AuthCallback />;
-
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/become-organizer" element={<BecomeOrganizer />} />
       <Route path="/login" element={<AuthPage />} />
+      <Route path="/auth/google" element={<AuthCallback />} />
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/legal/:slug" element={<LegalPage />} />
       <Route path="/events/:id" element={<EventDetail />} />
@@ -136,6 +135,7 @@ function AppRouter() {
         <Route path="config" element={<AdminConfig />} />
         <Route path="content" element={<AdminContent />} />
         <Route path="finance" element={<AdminFinance />} />
+        <Route path="emails" element={<AdminEmails />} />
         <Route path="chat" element={<AdminChat />} />
         <Route path="tutorial" element={<AdminTutorial />} />
         <Route path="support" element={<AdminSupport />} />

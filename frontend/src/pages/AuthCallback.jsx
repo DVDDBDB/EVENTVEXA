@@ -14,16 +14,17 @@ export default function AuthCallback() {
   useEffect(() => {
     if (processed.current) return;
     processed.current = true;
-    const hash = window.location.hash || "";
-    const m = hash.match(/session_id=([^&]+)/);
-    const sid = m ? decodeURIComponent(m[1]) : null;
-    // role is carried through the redirect URL query string (set at login time)
-    const role = new URLSearchParams(window.location.search).get("role");
-    if (!sid) { navigate("/login", { replace: true }); return; }
+    const qs = new URLSearchParams(window.location.search);
+    const code = qs.get("code");
+    // role is carried through the OAuth `state` param (set at login time for register)
+    const role = new URLSearchParams(qs.get("state") || "").get("role");
+    // Redirect URI must match exactly what was sent to Google (and registered in Console).
+    const redirectUri = window.location.origin + "/auth/google";
+    if (!code) { navigate("/login", { replace: true }); return; }
     (async () => {
       try {
-        const u = await googleExchange(sid, role);
-        window.history.replaceState(null, "", window.location.pathname);
+        const u = await googleExchange(code, redirectUri, role);
+        window.history.replaceState(null, "", "/");
         navigate(u.role === "admin" ? "/admin" : u.role === "organizer" ? "/organizer" : "/discover", { replace: true });
       } catch (e) {
         setError(apiErr(e));

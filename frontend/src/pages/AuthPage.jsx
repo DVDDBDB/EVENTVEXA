@@ -162,10 +162,19 @@ export default function AuthPage() {
 
   const googleLogin = () => {
     // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    // Role is carried through the redirect URL so Google sign-ups keep the chosen Organizer/Customer role.
-    const roleQuery = mode === "register" ? `?role=${role}` : "";
-    const redirectUrl = window.location.origin + "/discover" + roleQuery;
-    window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+    // Direct Google OAuth 2.0 (Authorization Code flow). Redirect URI must match Google Console exactly.
+    const redirectUri = window.location.origin + "/auth/google";
+    // Role (for register) is carried in the OAuth state param and returned on the callback.
+    const state = mode === "register" ? `role=${role}` : "";
+    const params = new URLSearchParams({
+      client_id: process.env.REACT_APP_GOOGLE_CLIENT_ID,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      scope: "openid email profile",
+      prompt: "select_account",
+      state,
+    });
+    window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   };
 
   const titles = {

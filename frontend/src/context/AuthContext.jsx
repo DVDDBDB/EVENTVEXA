@@ -29,7 +29,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (window.location.hash?.includes("session_id=")) { setLoading(false); return; }
+    if (window.location.pathname.startsWith("/auth/google")) { setLoading(false); return; }
     refreshUser();
   }, [refreshUser]);
 
@@ -63,8 +63,8 @@ export function AuthProvider({ children }) {
     const { data } = await api.post("/auth/msg91/verify", { access_token });
     return applyAuth(data);
   };
-  const googleExchange = async (session_id, role) => {
-    const { data } = await api.post("/auth/google", { session_id, role: role || null });
+  const googleExchange = async (code, redirect_uri, role) => {
+    const { data } = await api.post("/auth/google", { code, redirect_uri, role: role || null });
     return applyAuth(data);
   };
   const logout = async () => {

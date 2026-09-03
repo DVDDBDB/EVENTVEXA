@@ -181,6 +181,13 @@ Transport swapped from Emergent-managed email to the **direct Resend REST API** 
 - Consider deferring WhatsApp wallet charge until after successful enqueue (compensating credit).
 - Surface wallet balance in organizer header + low-balance nudge.
 
+## Direct Google OAuth (self-hosted) — replaced Emergent-managed (2026-06)
+Swapped Emergent-managed Google login for a direct Google OAuth 2.0 Authorization-Code flow using the user's own credentials.
+- **Frontend** (`AuthPage.googleLogin`): redirects to `https://accounts.google.com/o/oauth2/v2/auth` with `REACT_APP_GOOGLE_CLIENT_ID`, `redirect_uri = window.location.origin + "/auth/google"`, `response_type=code`, `scope=openid email profile`, role carried in `state`. New route `/auth/google` → `AuthCallback` reads `code`+`state` from query, calls `googleExchange(code, redirect_uri, role)`. Removed the old hash `session_id` routing in `App.js` + `AuthContext`.
+- **Backend** (`POST /api/auth/google`): now takes `{code, redirect_uri, role}`, exchanges at `https://oauth2.googleapis.com/token` with `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, decodes the returned `id_token`, validates `aud`==client_id and `iss` contains accounts.google.com, extracts email/name/picture, then the existing find-or-create + JWT logic (unchanged). Emergent `demobackend...session-data` call removed.
+- **Env**: backend `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; frontend `REACT_APP_GOOGLE_CLIENT_ID`. Client ID `40709551994-...apps.googleusercontent.com`.
+- **Verified**: invalid code → 401 (creds loaded, reaches Google), consent redirect goes to accounts.google.com with our client. ⚠️ User registered ONLY the production redirect URI (`https://eventverse.raybotixdigital.online/auth/google`) — preview shows `redirect_uri_mismatch` by design; full consent testable only on the deployed domain (redeploy required to pick up env vars). To test in preview, add `https://oauth-integration-11.preview.emergentagent.com` + `/auth/google` to the Google Console client.
+
 ## Change Mobile — real SMS OTP via MSG91 (2026-06)
 The profile "Change Mobile" flow now sends a **real SMS OTP** instead of a demo code.
 - `routes_auth.send_sms_otp()` posts our locally-generated OTP to MSG91 v5 Send-OTP API (`https://control.msg91.com/api/v5/otp`, `authkey` + `MSG91_OTP_TEMPLATE_ID` in query, custom `otp` value). Returns True only on `type=success`; never raises (fail-safe).
@@ -188,6 +195,13 @@ The profile "Change Mobile" flow now sends a **real SMS OTP** instead of a demo 
 - `POST /auth/change-contact/request` (mobile branch): dedupe check on new number, sends real SMS, and **no longer returns `dev_otp`** on success (falls back to `dev_otp` only if SMS delivery is unavailable). Email branch unchanged (still returns dev_otp).
 - Env: added `MSG91_OTP_TEMPLATE_ID=6a9663c2c8b1cf4507077732` (backend/.env). Verified: `send_sms_otp` → True, no error logs, success response has no dev_otp. No UI changes.
 - ⚠️ Live domain must be redeployed to pick up the new env var.
+
+## Phase 11 — Admin Email Log + Branded Email Templates (2026-06)
+Two P1 backlog items delivered and verified (curl + webhook simulation + UI screenshot).
+- **Admin Email Log** (`email_service._log_email`, `GET /api/admin/email-logs`, `AdminEmails.jsx`, nav `/admin/emails`): every `send_email` call now writes to `db.email_logs` with `{to, subject, kind, status, resend_id, http_status, error, events[], created_at}`. Statuses: `sent` (Resend id captured), `failed` (4xx/5xx/exception + error text), `blocked` (safety validator). Admin page shows stat chips (total/sent/delivered/bounced/complained/failed/blocked, click-to-filter), search (recipient/subject/Resend id), type filter, and a table. `kind` values: otp, ticket, reminder, notification/generic, welcome.
+- **Resend delivery webhook** (`POST /api/webhooks/resend`, `email_service.record_email_event`): updates a log by `resend_id` on `email.delivered/bounced/complained/delivery_delayed`, appending to `events[]`. Optional Svix signature verification when `RESEND_WEBHOOK_SECRET` is set (svix not installed → accepts with warning). To enable bounce tracking on live: add a webhook in Resend dashboard → URL `<domain>/api/webhooks/resend`, set `RESEND_WEBHOOK_SECRET`, `pip install svix`.
+- **Branded HTML templates** (`email_service._wrap`): dark header now shows the Eventra **logo image** (`EMAIL_LOGO_URL`, fallback to red wordmark), a red (#E63946) accent bar, and a branded dark **footer** with "Visit Eventra" link, contact email (`SUPPORT_EMAIL`), and an Unsubscribe mailto. Applies to all emails (OTP, tickets/receipts, reminders, notifications, welcome).
+- **Env added** (backend/.env): `EMAIL_LOGO_URL`, `SUPPORT_EMAIL`, `RESEND_WEBHOOK_SECRET` (empty until user configures). ⚠️ Live domain must be redeployed to pick up new env + logic.
 
 ## MOCKED / SIMULATED (pre-Phase-4, historical)
 

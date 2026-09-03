@@ -413,6 +413,27 @@ async def a_update_cms(body: dict, user=Depends(admin_dep)):
     return await db.cms.find_one({"key": "home"}, {"_id": 0})
 
 
+# ---------------- Email Log ----------------
+@router.get("/admin/email-logs")
+async def a_email_logs(status: Optional[str] = None, kind: Optional[str] = None,
+                       q: Optional[str] = None, limit: int = 200, user=Depends(admin_dep)):
+    query = {}
+    if status:
+        query["status"] = status
+    if kind:
+        query["kind"] = kind
+    if q:
+        query["$or"] = [{"to": {"$regex": q, "$options": "i"}},
+                        {"subject": {"$regex": q, "$options": "i"}},
+                        {"resend_id": q}]
+    logs = await db.email_logs.find(query, {"_id": 0}).sort("created_at", -1).to_list(min(max(limit, 1), 1000))
+    agg = await db.email_logs.aggregate([{"$group": {"_id": "$status", "c": {"$sum": 1}}}]).to_list(50)
+    stats = {(a["_id"] or "unknown"): a["c"] for a in agg}
+    stats["total"] = sum(stats.values())
+    kinds = await db.email_logs.distinct("kind")
+    return {"logs": logs, "stats": stats, "kinds": [k for k in kinds if k]}
+
+
 # ---------------- Audit ----------------
 @router.get("/admin/audit-logs")
 async def a_audit(user=Depends(admin_dep)):

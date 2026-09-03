@@ -4,6 +4,8 @@ from typing import Optional
 import re
 import os
 import time
+import json
+import base64
 import logging
 import httpx
 
@@ -47,7 +49,8 @@ class LoginBody(BaseModel):
 
 
 class GoogleBody(BaseModel):
-    session_id: str
+    code: str
+    redirect_uri: str
     role: Optional[str] = None
 
 
@@ -225,16 +228,43 @@ async def login(body: LoginBody, request: Request):
     return {"token": token, "user": _public_user(user)}
 
 
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+
+def _decode_id_token(token: str) -> dict:
+    """Decode the JWT payload of a Google id_token. The token is trusted because
+    it was returned directly from Google's token endpoint over TLS using our
+    client secret (server-to-server); we still validate aud + iss below."""
+    try:
+        part = token.split(".")[1]
+        part += "=" * (-len(part) % 4)
+        return json.loads(base64.urlsafe_b64decode(part))
+    except Exception:
+        return {}
+
+
 @router.post("/auth/google")
 async def google_auth(body: GoogleBody):
+    # Direct Google OAuth 2.0 (Authorization Code flow) using our own credentials.
+    # REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+    client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
+    if not client_id or not client_secret:
+        raise HTTPException(503, "Google sign-in is not configured. Please contact the administrator.")
     try:
         async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.get("https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
-                            headers={"X-Session-ID": body.session_id})
+            r = await c.post(GOOGLE_TOKEN_URL, data={
+                "code": body.code, "client_id": client_id, "client_secret": client_secret,
+                "redirect_uri": body.redirect_uri, "grant_type": "authorization_code"})
         r.raise_for_status()
-        data = r.json()
+        tok = r.json()
     except Exception:
+        logger.error("Google token exchange failed")
         raise HTTPException(401, "Google sign-in failed. Please try again.")
+    claims = _decode_id_token(tok.get("id_token") or "")
+    if not claims or claims.get("aud") != client_id or "accounts.google.com" not in str(claims.get("iss", "")):
+        raise HTTPException(401, "Google sign-in verification failed. Please try again.")
+    data = {"email": claims.get("email"), "name": claims.get("name"), "picture": claims.get("picture")}
     email = (data.get("email") or "").lower().strip()
     if not email:
         raise HTTPException(401, "Google account has no email.")

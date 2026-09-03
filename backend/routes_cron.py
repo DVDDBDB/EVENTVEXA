@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Request, HTTPException, BackgroundTasks
 
 from core import db, now_iso
-from email_service import send_reminder_email
+from email_service import send_reminder_email, record_email_event
 from whatsapp_service import send_whatsapp
 
 router = APIRouter()
@@ -113,3 +113,30 @@ async def run_auto_settlement(run_id: str):
     res = await routes_finance.auto_settle_eligible()
     logger.info(f"[auto-settle {run_id}] {res}")
     return res
+
+
+
+# ---------------- Resend delivery webhook (delivered / bounced / complained) ----------------
+RESEND_WEBHOOK_SECRET = os.environ.get("RESEND_WEBHOOK_SECRET", "")
+
+
+@router.post("/webhooks/resend")
+async def resend_webhook(request: Request):
+    raw = await request.body()
+    if RESEND_WEBHOOK_SECRET:
+        try:
+            from svix.webhooks import Webhook
+            Webhook(RESEND_WEBHOOK_SECRET).verify(raw, dict(request.headers))
+        except ImportError:
+            logger.warning("svix not installed; accepting Resend webhook without signature verification")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid signature")
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    etype = payload.get("type")
+    data = payload.get("data") or {}
+    email_id = data.get("email_id") or data.get("id")
+    matched = await record_email_event(email_id, etype)
+    return {"ok": True, "matched": matched}

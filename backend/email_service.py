@@ -7,6 +7,8 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 
+from core import db, gen_id, now_iso
+
 logger = logging.getLogger("eventra.email")
 
 RESEND_API_URL = "https://api.resend.com/emails"
@@ -14,6 +16,9 @@ RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 RESEND_FROM_EMAIL = os.environ.get("RESEND_FROM_EMAIL", "")
 RESEND_REPLY_TO = os.environ.get("RESEND_REPLY_TO")
 EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "Eventra")
+EMAIL_LOGO_URL = os.environ.get("EMAIL_LOGO_URL", "")
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL") or RESEND_REPLY_TO or ""
+APP_BASE_URL = os.environ.get("APP_BASE_URL", "").rstrip("/")
 
 _SHORTENERS = ("bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "goo.gl", "rebrand.ly")
 _CRED_ASK = ("reply with your password", "reply with the code", "send your password", "cvv",
@@ -88,10 +93,45 @@ def _assert_safe_email(subject: str, html: str) -> None:
                 raise ValueError(f"Anchor text {m.group(1)!r} != real link host {real!r} (G3)")
 
 
-async def send_email(*, to: str, subject: str, html: str, attachments: list | None = None) -> str | None:
-    _assert_safe_email(subject, html)
+async def _log_email(to, subject, kind, status, resend_id=None, http_status=None, error=None):
+    try:
+        await db.email_logs.insert_one({
+            "id": gen_id("eml_"), "to": to, "subject": subject, "kind": kind,
+            "status": status, "resend_id": resend_id, "http_status": http_status,
+            "error": error, "events": [], "created_at": now_iso(), "updated_at": now_iso(),
+        })
+    except Exception as e:
+        logger.warning(f"email_log insert failed: {e}")
+
+
+async def record_email_event(email_id: str, event_type: str):
+    """Update an email log from a Resend webhook (delivered / bounced / complained / opened...)."""
+    if not email_id:
+        return False
+    status_map = {
+        "email.delivered": "delivered", "email.bounced": "bounced",
+        "email.complained": "complained", "email.delivery_delayed": "delayed",
+    }
+    upd = {"updated_at": now_iso()}
+    if event_type in status_map:
+        upd["status"] = status_map[event_type]
+    res = await db.email_logs.update_one(
+        {"resend_id": email_id},
+        {"$set": upd, "$push": {"events": {"type": event_type, "at": now_iso()}}},
+    )
+    return res.matched_count > 0
+
+
+async def send_email(*, to: str, subject: str, html: str, attachments: list | None = None,
+                     kind: str = "generic") -> str | None:
+    try:
+        _assert_safe_email(subject, html)
+    except ValueError as e:
+        await _log_email(to, subject, kind, "blocked", error=str(e))
+        raise
     if not RESEND_API_KEY or not RESEND_FROM_EMAIL:
         logger.error("Email not sent: RESEND_API_KEY / RESEND_FROM_EMAIL not configured")
+        await _log_email(to, subject, kind, "failed", error="RESEND_API_KEY/RESEND_FROM_EMAIL not configured")
         return None
     sender = f"{EMAIL_FROM_NAME} <{RESEND_FROM_EMAIL}>" if EMAIL_FROM_NAME else RESEND_FROM_EMAIL
     payload = {"from": sender, "to": [to], "subject": subject, "html": html}
@@ -105,23 +145,46 @@ async def send_email(*, to: str, subject: str, html: str, attachments: list | No
                                 headers={"Authorization": f"Bearer {RESEND_API_KEY}",
                                          "Content-Type": "application/json"}, json=payload)
         if 200 <= resp.status_code < 300:
-            return resp.json().get("id")
+            rid = resp.json().get("id")
+            await _log_email(to, subject, kind, "sent", resend_id=rid, http_status=resp.status_code)
+            return rid
         logger.error(f"Resend send failed to {to}: HTTP {resp.status_code}")
+        await _log_email(to, subject, kind, "failed", http_status=resp.status_code,
+                         error=(resp.text or "")[:300])
         return None
     except Exception as e:
         logger.error(f"Resend email send error to {to}: {e}")
+        await _log_email(to, subject, kind, "failed", error=str(e)[:300])
         return None
 
 
 def _wrap(inner: str) -> str:
-    return (f'<table role="presentation" width="100%" style="background:#FAFAFA;padding:0;margin:0">'
+    logo = (f'<img src="{escape(EMAIL_LOGO_URL)}" alt="{escape(EMAIL_FROM_NAME)}" '
+            f'height="40" style="height:40px;display:block;border:0;outline:none"/>'
+            if EMAIL_LOGO_URL else
+            f'<span style="color:#E63946;font-family:Arial,sans-serif;font-size:22px;'
+            f'font-weight:800;letter-spacing:-0.5px">{escape(EMAIL_FROM_NAME)}</span>')
+    contact = (f'<a href="mailto:{escape(SUPPORT_EMAIL)}" style="color:#E63946;text-decoration:none">{escape(SUPPORT_EMAIL)}</a>'
+               if SUPPORT_EMAIL else "")
+    footer_links = []
+    if APP_BASE_URL:
+        footer_links.append(f'<a href="{escape(APP_BASE_URL)}" style="color:#888;text-decoration:underline">Visit {escape(EMAIL_FROM_NAME)}</a>')
+    if contact:
+        footer_links.append(f'Need help? {contact}')
+    if SUPPORT_EMAIL:
+        footer_links.append(f'<a href="mailto:{escape(SUPPORT_EMAIL)}?subject=Unsubscribe" style="color:#888;text-decoration:underline">Unsubscribe</a>')
+    footer_line = ' &nbsp;·&nbsp; '.join(footer_links)
+    return (f'<table role="presentation" width="100%" style="background:#F4F4F5;padding:0;margin:0">'
             f'<tr><td align="center" style="padding:32px 12px">'
-            f'<table role="presentation" width="560" style="background:#FFFFFF;border:1px solid #E5E5E5;border-radius:8px;overflow:hidden">'
-            f'<tr><td style="background:#0A0A0B;padding:20px 28px">'
-            f'<span style="color:#E63946;font-family:Arial,sans-serif;font-size:22px;font-weight:800;letter-spacing:-0.5px">{escape(EMAIL_FROM_NAME)}</span></td></tr>'
-            f'<tr><td style="padding:28px;font-family:Arial,sans-serif;color:#0A0A0B;font-size:15px;line-height:1.6">{inner}'
-            f'<p style="font-size:12px;color:#888;margin-top:28px">Sent by {escape(EMAIL_FROM_NAME)}. We never ask for your password, OTP or card details by email.</p>'
-            f'</td></tr></table></td></tr></table>')
+            f'<table role="presentation" width="560" style="background:#FFFFFF;border:1px solid #E5E5E5;border-radius:12px;overflow:hidden">'
+            f'<tr><td style="background:#0A0A0B;padding:20px 28px">{logo}</td></tr>'
+            f'<tr><td style="height:4px;background:#E63946;line-height:4px;font-size:0">&nbsp;</td></tr>'
+            f'<tr><td style="padding:28px;font-family:Arial,sans-serif;color:#0A0A0B;font-size:15px;line-height:1.6">{inner}</td></tr>'
+            f'<tr><td style="background:#0A0A0B;padding:20px 28px;font-family:Arial,sans-serif">'
+            f'<p style="color:#BBB;font-size:12px;margin:0 0 6px;line-height:1.6">{footer_line}</p>'
+            f'<p style="color:#666;font-size:11px;margin:0;line-height:1.6">© {escape(EMAIL_FROM_NAME)}. We never ask for your password, OTP or card details by email.</p>'
+            f'</td></tr>'
+            f'</table></td></tr></table>')
 
 
 async def send_otp_email(to: str, name: str, otp: str, purpose: str = "verify your email"):
@@ -129,14 +192,15 @@ async def send_otp_email(to: str, name: str, otp: str, purpose: str = "verify yo
              f'<p>Use the following One-Time Password to {escape(purpose)}. It expires in 10 minutes.</p>'
              f'<p style="font-size:34px;font-weight:800;letter-spacing:8px;color:#E63946;margin:24px 0">{escape(otp)}</p>'
              f'<p>If you did not request this, you can safely ignore this email.</p>')
-    return await send_email(to=to, subject=f"{EMAIL_FROM_NAME} verification code: {otp}", html=_wrap(inner))
+    return await send_email(to=to, subject=f"{EMAIL_FROM_NAME} verification code: {otp}",
+                            html=_wrap(inner), kind="otp")
 
 
-async def send_generic_email(to: str, name: str, heading: str, lines: list):
+async def send_generic_email(to: str, name: str, heading: str, lines: list, kind: str = "notification"):
     body = f'<p>Hi {escape(name or "there")},</p><h2 style="font-size:20px;margin:8px 0 12px">{escape(heading)}</h2>'
     for ln in lines:
         body += f'<p>{escape(ln)}</p>'
-    return await send_email(to=to, subject=f"{EMAIL_FROM_NAME}: {heading}", html=_wrap(body))
+    return await send_email(to=to, subject=f"{EMAIL_FROM_NAME}: {heading}", html=_wrap(body), kind=kind)
 
 
 def _btn(href: str, label: str) -> str:
@@ -192,7 +256,7 @@ async def send_ticket_email(*, to: str, name: str, booking: dict, tickets: list,
         inner += f'<p style="margin:8px 0 4px">{_btn(map_link, "Get directions (Google Maps)")}</p>'
     return await send_email(
         to=to, subject=f"{EMAIL_FROM_NAME}: Your tickets for {booking.get('event_title','your event')}",
-        html=_wrap(inner),
+        html=_wrap(inner), kind="ticket",
         attachments=[{"filename": f"Eventra-Ticket-{(booking.get('id') or 'ticket')[:12]}.pdf",
                       "content": base64.b64encode(pdf_bytes).decode()}],
     )
@@ -208,4 +272,5 @@ async def send_reminder_email(*, to: str, name: str, event_title: str, when: str
         label = "View your ticket" if kind == "ticket" else "View your invitation"
         inner += f'<p style="margin:8px 0 4px">{_btn(app_link, label)}</p>'
     inner += '<p style="margin-top:14px;color:#555">See you there!</p>'
-    return await send_email(to=to, subject=f"{EMAIL_FROM_NAME}: {event_title} is tomorrow", html=_wrap(inner))
+    return await send_email(to=to, subject=f"{EMAIL_FROM_NAME}: {event_title} is tomorrow",
+                            html=_wrap(inner), kind="reminder")
