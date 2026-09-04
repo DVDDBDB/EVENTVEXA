@@ -63,7 +63,7 @@ async def run_event_reminders(run_id: str) -> dict:
                     continue
                 link = f"{APP_BASE_URL}/bookings/{b['id']}" if APP_BASE_URL else ""
                 await _remind(user.get("email"), user.get("mobile"), user.get("name"),
-                              ev["title"], when, "Your event is tomorrow", link, "ticket")
+                              ev["title"], when, "Your event is tomorrow", link, "ticket", user["id"])
                 await db.bookings.update_one({"id": b["id"]}, {"$set": {"reminded_on": tomorrow}})
                 sent += 1
             # RSVP / invite guests who said attending / confirmed
@@ -81,7 +81,7 @@ async def run_event_reminders(run_id: str) -> dict:
     return {"tomorrow": tomorrow, "sent": sent}
 
 
-async def _remind(email, mobile, name, title, when, heading, link, kind):
+async def _remind(email, mobile, name, title, when, heading, link, kind, user_id=None):
     if email:
         try:
             await send_reminder_email(to=email, name=name, event_title=title, when=when,
@@ -90,6 +90,12 @@ async def _remind(email, mobile, name, title, when, heading, link, kind):
             logger.error(f"reminder email failed to {email}: {e}")
     body = f"Reminder: {title} is tomorrow — {when}." + (f" Details: {link}" if link else "")
     await send_whatsapp(mobile, body)
+    if user_id:
+        try:
+            from push_service import push_to_user
+            await push_to_user(user_id, f"{title} is tomorrow", when, {"type": "reminder"})
+        except Exception as e:
+            logger.error(f"reminder push failed for {user_id}: {e}")
 
 
 @router.post("/cron/auto-settle")

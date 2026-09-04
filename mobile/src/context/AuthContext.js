@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import * as SecureStore from "expo-secure-store";
 import api, { setAuthToken } from "../api/client";
+import { registerForPush } from "../lib/push";
 
 const TOKEN_KEY = "eventra_token";
 const AuthContext = createContext(null);
@@ -37,6 +38,10 @@ export function AuthProvider({ children }) {
       }
     })();
   }, [refreshUser]);
+
+  useEffect(() => {
+    if (user?.id) registerForPush();
+  }, [user?.id]);
 
   const applyAuth = async (data) => {
     await persist(data.token);

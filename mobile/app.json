@@ -27,6 +27,12 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
+    "plugins": [
+      "expo-secure-store",
+      "expo-web-browser",
+      "expo-image",
+      "expo-notifications"
+    ],
     "extra": {
       "apiUrl": "https://eventverse.raybotixdigital.online",
       "msg91WidgetId": "366873697335353338303238",

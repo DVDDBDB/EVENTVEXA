@@ -213,6 +213,13 @@ Native mobile client built under `/app/mobile/` (Expo SDK 57, RN 0.86, React 19)
 - **Backend change**: added `POST /api/auth/google/id-token` (mobile Google) in `routes_auth.py` — no other backend changes; existing web flows untouched.
 - ⚠️ **Constraints**: Google sign-in needs a **dev build** (not stock Expo Go, SDK 57) + native client IDs + a redeploy so `/auth/google/id-token` exists on live (currently 404 on live until deploy, 401 locally = working). Razorpay uses LIVE keys → real charges.
 
+## Phase 13 — Mobile: Push, Google dev-build config, Organizer Event Editor (2026-06)
+Follow-ups on the Expo app (all bundled clean via `expo export`; backend endpoints curl-verified).
+- **Organizer Event Editor** (`mobile/.../organizer/OrgEventEditor.js`, wired into an `OrgEventsStack`): create + edit events on mobile — title, description, genre (chips from `/genres`), banner URL, and multiple shows each with city/venue/date/time, a Free toggle, and add/remove ticket categories (name/price/qty). Saves via `POST/PUT /organizer/events`, then **Publish/Unpublish** (`/organizer/events/{id}/publish|unpublish`, runs the existing AI safety review). `OrgEvents` list got a New button + tap-to-edit. Verified: organizer create returns draft with occurrence + category persisted.
+- **Push notifications (Expo)**: backend `push_service.py` (Expo Push API via httpx, token chunks of 100), new `routes_push.py` — `POST/DELETE /api/notifications/push-token` (stores `expo_push_token` on the user). Integrated into `delivery_service.deliver_tickets` (push on ticket issue) and the day-before `run_event_reminders` cron (push to ticket holders alongside email/WhatsApp). Mobile `src/lib/push.js` registers via `expo-notifications`+`expo-device` and POSTs the token after auth (AuthContext effect). Verified: push-token endpoint → {ok:true}. (Real device token needs an EAS projectId / dev build; fails silently in stock Expo Go.)
+- **Google dev-build config**: added `eas.json` (development/preview/production profiles, dev build = developmentClient), `expo-dev-client` installed, and `app.json` plugins (expo-secure-store/web-browser/image/notifications). Native Google client IDs still go in `app.json extra.googleAndroidClientId / googleIosClientId` (user must create them in Google Cloud Console). 
+- **Deploy readiness**: deployment_agent — backend PASS on every check (compilation, env-only URLs, CORS, supervisor, idempotent seed, auth redirects); the only "blockers" it raised are the Expo app being non-deployable on Emergent (expected — it ships via Expo Go/EAS). Support confirmed `/app/mobile` is auto-excluded from the Emergent Deploy and does not interfere with the frontend+backend deploy.
+
 ## MOCKED / SIMULATED (pre-Phase-4, historical)
 
 ## Testing

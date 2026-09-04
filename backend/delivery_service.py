@@ -43,3 +43,12 @@ async def deliver_tickets(booking_id: str):
         "delivery": {"email_id": email_id, "whatsapp": wa.get("status"), "pdf_ready": bool(pdf), "at": now_iso()},
         "whatsapp_link": wa_share_link(msg),
     }})
+
+    if user:
+        try:
+            from push_service import push_to_user
+            await push_to_user(b["user_id"], "Tickets confirmed 🎟️",
+                               f"{b.get('ticket_count', len(tickets))} ticket(s) for {b['event_title']}",
+                               {"type": "booking", "booking_id": booking_id})
+        except Exception as e:
+            logger.error(f"push failed for {booking_id}: {e}")

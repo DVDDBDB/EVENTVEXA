@@ -25,6 +25,7 @@ import ProfileScreen from "../screens/ProfileScreen";
 
 import OrgDashboardScreen from "../screens/organizer/OrgDashboardScreen";
 import OrgEventsScreen from "../screens/organizer/OrgEventsScreen";
+import OrgEventEditor from "../screens/organizer/OrgEventEditor";
 import OrgAnalyticsScreen from "../screens/organizer/OrgAnalyticsScreen";
 
 import AdminDashboardScreen from "../screens/admin/AdminDashboardScreen";
@@ -90,12 +91,21 @@ function CustomerTabs() {
   );
 }
 
+function OrgEventsStack() {
+  return (
+    <Stack.Navigator screenOptions={stackOpts}>
+      <Stack.Screen name="OrgEventsHome" component={OrgEventsScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="OrgEventEditor" component={OrgEventEditor} options={{ title: "Event" }} />
+    </Stack.Navigator>
+  );
+}
+
 function OrganizerTabs() {
   const icons = { OrgDash: "grid", OrgEvents: "calendar", OrgAnalytics: "bar-chart", ProfileTab: "person" };
   return (
     <Tab.Navigator screenOptions={(p) => tabOpts(p, icons)}>
       <Tab.Screen name="OrgDash" component={OrgDashboardScreen} options={{ title: "Dashboard" }} />
-      <Tab.Screen name="OrgEvents" component={OrgEventsScreen} options={{ title: "Events" }} />
+      <Tab.Screen name="OrgEvents" component={OrgEventsStack} options={{ title: "Events" }} />
       <Tab.Screen name="OrgAnalytics" component={OrgAnalyticsScreen} options={{ title: "Analytics" }} />
       <Tab.Screen name="ProfileTab" component={ProfileScreen} options={{ title: "Profile" }} />
     </Tab.Navigator>
