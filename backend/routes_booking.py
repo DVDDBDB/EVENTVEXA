@@ -319,7 +319,8 @@ async def create_booking(body: BookBody, background: BackgroundTasks, user=Depen
     await db.bookings.insert_one(dict(booking))
     await audit_log(user["id"], "booking.created", "booking", booking_id, {"total": q["total"], "mode": mode})
     await notify(user["id"], "inapp", "booking", "Booking confirmed",
-                 f"Your booking for {event['title']} ({occ_label}) is confirmed. {len(tickets)} ticket(s).")
+                 f"Your booking for {event['title']} ({occ_label}) is confirmed. {len(tickets)} ticket(s).",
+                 {"booking_id": booking_id, "event_id": event["id"]})
     # Generate branded PDF ticket, email it (Resend) + WhatsApp notify — off the request path.
     background.add_task(deliver_tickets, booking_id)
     booking["tickets"] = clean(tickets)

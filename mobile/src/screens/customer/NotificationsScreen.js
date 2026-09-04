@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { View, Text, FlatList, StyleSheet } from "react-native";
+import { View, Text, FlatList, StyleSheet, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import api from "../../api/client";
@@ -33,6 +33,12 @@ export default function NotificationsScreen({ navigation }) {
   }, []);
   useEffect(() => { const un = navigation.addListener("focus", load); return un; }, [navigation, load]);
 
+  const open = (n) => {
+    const routes = { booking: "BookingsTab", refund: "BookingsTab", reminder: "TicketsTab", waitlist: "TicketsTab", approval: "OrgEvents" };
+    const dest = routes[n.type];
+    if (dest) { try { navigation.navigate(dest); } catch {} }
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
       <View style={{ padding: spacing(4), paddingBottom: 0 }}>
@@ -48,15 +54,15 @@ export default function NotificationsScreen({ navigation }) {
           onRefresh={() => { setRefreshing(true); load(); }}
           ListEmptyComponent={<Empty testID="no-notifs" icon="notifications-off-outline" title="No notifications" subtitle="Reminders and ticket alerts will show up here." />}
           renderItem={({ item }) => (
-            <View style={[styles.card, !item.read && styles.unread]} testID={`notif-${item.id}`}>
+            <TouchableOpacity activeOpacity={0.85} onPress={() => open(item)} style={[styles.card, !item.read && styles.unread]} testID={`notif-${item.id}`}>
               <View style={styles.iconWrap}><Ionicons name={ICON[item.type] || "notifications"} size={18} color={colors.primary} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.notTitle}>{item.title}</Text>
                 {item.body ? <Text style={styles.body}>{item.body}</Text> : null}
                 <Text style={styles.time}>{timeAgo(item.created_at)}</Text>
               </View>
-              {!item.read ? <View style={styles.dot} /> : null}
-            </View>
+              {!item.read ? <View style={styles.dot} /> : <Ionicons name="chevron-forward" size={16} color={colors.faint} />}
+            </TouchableOpacity>
           )}
         />
       )}

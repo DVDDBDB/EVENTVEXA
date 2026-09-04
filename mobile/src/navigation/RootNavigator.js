@@ -103,12 +103,13 @@ function OrgEventsStack() {
 }
 
 function OrganizerTabs() {
-  const icons = { OrgDash: "grid", OrgEvents: "calendar", OrgAnalytics: "bar-chart", ProfileTab: "person" };
+  const icons = { OrgDash: "grid", OrgEvents: "calendar", OrgAnalytics: "bar-chart", OrgAlerts: "notifications", ProfileTab: "person" };
   return (
     <Tab.Navigator screenOptions={(p) => tabOpts(p, icons)}>
       <Tab.Screen name="OrgDash" component={OrgDashboardScreen} options={{ title: "Dashboard" }} />
       <Tab.Screen name="OrgEvents" component={OrgEventsStack} options={{ title: "Events" }} />
       <Tab.Screen name="OrgAnalytics" component={OrgAnalyticsScreen} options={{ title: "Analytics" }} />
+      <Tab.Screen name="OrgAlerts" component={NotificationsScreen} options={{ title: "Alerts" }} />
       <Tab.Screen name="ProfileTab" component={ProfileScreen} options={{ title: "Profile" }} />
     </Tab.Navigator>
   );

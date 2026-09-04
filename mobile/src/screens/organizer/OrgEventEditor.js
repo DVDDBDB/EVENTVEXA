@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, Switch, Alert } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, Switch, Alert, ActivityIndicator } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
@@ -22,7 +22,8 @@ export default function OrgEventEditor({ route, navigation }) {
   const [saving, setSaving] = useState(false);
   const [busyPub, setBusyPub] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [form, setForm] = useState({ title: "", description: "", genre: "", banner: "", occurrences: [blankOcc()] });
+  const [galUploading, setGalUploading] = useState(false);
+  const [form, setForm] = useState({ title: "", description: "", genre: "", banner: "", gallery: [], occurrences: [blankOcc()] });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
   const pickBanner = async () => {
@@ -44,6 +45,27 @@ export default function OrgEventEditor({ route, navigation }) {
     finally { setUploading(false); }
   };
 
+  const pickGallery = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) { Alert.alert("Permission needed", "Allow photo access to add gallery images."); return; }
+    const res = await ImagePicker.launchImageLibraryAsync({ allowsMultipleSelection: true, selectionLimit: 8, quality: 0.8 });
+    if (res.canceled || !res.assets?.length) return;
+    setGalUploading(true);
+    try {
+      const urls = [];
+      for (const asset of res.assets) {
+        const fd = new FormData();
+        fd.append("file", { uri: asset.uri, name: asset.fileName || `img_${Date.now()}.jpg`, type: asset.mimeType || "image/jpeg" });
+        const { data } = await api.post("/media/upload", fd, { headers: { "Content-Type": "multipart/form-data" }, timeout: 120000 });
+        urls.push(String(data.url || "").startsWith("http") ? data.url : `${API_URL}${data.url}`);
+      }
+      setForm((f) => ({ ...f, gallery: [...f.gallery, ...urls] }));
+    } catch (e) { Alert.alert("Upload failed", apiErr(e)); }
+    finally { setGalUploading(false); }
+  };
+
+  const removeGalleryItem = (i) => setForm((f) => ({ ...f, gallery: f.gallery.filter((_, x) => x !== i) }));
+
   useEffect(() => {
     api.get("/genres").then((r) => setGenres(r.data || [])).catch(() => {});
   }, []);
@@ -55,6 +77,7 @@ export default function OrgEventEditor({ route, navigation }) {
       setStatus(e.status || "draft");
       setForm({
         title: e.title || "", description: e.description || "", genre: e.genre || "", banner: e.banner || "",
+        gallery: (e.gallery || []).map((g) => (typeof g === "string" ? g : (g && g.url ? (String(g.url).startsWith("http") ? g.url : `${API_URL}${g.url}`) : null))).filter(Boolean),
         occurrences: (e.occurrences || []).map((o) => ({
           id: o.id, city: o.city || "", venue: o.venue || "", date: o.date || "", time: o.time || "19:00",
           is_free: !!o.is_free,
@@ -76,6 +99,7 @@ export default function OrgEventEditor({ route, navigation }) {
     description: form.description,
     genre: form.genre || null,
     banner: form.banner.trim() || null,
+    gallery: form.gallery,
     occurrences: form.occurrences.map((o) => ({
       id: o.id, city: o.city.trim(), venue: o.venue.trim(), date: o.date.trim(), time: o.time.trim() || "19:00",
       mode: "public", is_free: o.is_free, requires_payment: !o.is_free,
@@ -138,6 +162,21 @@ export default function OrgEventEditor({ route, navigation }) {
       <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
         <View style={{ flex: 1 }}><Input testID="ev-banner" placeholder="Paste URL or upload →" value={form.banner} onChangeText={(v) => set("banner", v)} /></View>
         <Button testID="ev-banner-upload" title={uploading ? "" : "Upload"} loading={uploading} variant="outline" icon="image-outline" onPress={pickBanner} style={{ paddingHorizontal: 16, height: 52 }} />
+      </View>
+
+      <Label>Photo gallery</Label>
+      <View style={styles.galGrid}>
+        {form.gallery.map((g, i) => (
+          <View key={i} style={styles.galItem} testID={`gallery-${i}`}>
+            <Image source={{ uri: g }} style={styles.galImg} contentFit="cover" />
+            <TouchableOpacity style={styles.galRemove} onPress={() => removeGalleryItem(i)} testID={`gallery-remove-${i}`}>
+              <Ionicons name="close" size={14} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        ))}
+        <TouchableOpacity testID="add-gallery" style={styles.galAdd} onPress={pickGallery} disabled={galUploading}>
+          {galUploading ? <ActivityIndicator color={colors.primary} /> : <Ionicons name="add" size={26} color={colors.faint} />}
+        </TouchableOpacity>
       </View>
 
       <Label>Genre</Label>
@@ -206,6 +245,11 @@ export default function OrgEventEditor({ route, navigation }) {
 const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: font.small, fontWeight: "600", marginTop: 16, marginBottom: 8 },
   bannerPreview: { width: "100%", height: 150, borderRadius: radius.md, marginBottom: 10, backgroundColor: colors.cardAlt },
+  galGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  galItem: { position: "relative" },
+  galImg: { width: 84, height: 84, borderRadius: radius.md, backgroundColor: colors.cardAlt },
+  galRemove: { position: "absolute", top: -6, right: -6, width: 22, height: 22, borderRadius: 11, backgroundColor: colors.danger, alignItems: "center", justifyContent: "center" },
+  galAdd: { width: 84, height: 84, borderRadius: radius.md, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border, alignItems: "center", justifyContent: "center" },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 22 },
   occTitle: { color: colors.text, fontSize: font.h3, fontWeight: "700" },
   switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 4 },

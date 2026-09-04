@@ -226,6 +226,13 @@ Both bundled clean via `expo export`; backend endpoints curl-verified.
 - **Notification Center** (`NotificationsScreen`, new customer **Alerts** tab): lists the user's in-app notifications newest-first with type icons + relative time, unread highlight, auto marks-all-read on open, pull-to-refresh. New backend endpoints in `routes_push.py`: `GET /api/notifications`, `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all` (verified). Day-before reminder cron now also writes an in-app notification (`notify(..., "push", "reminder", ...)`) so pushes are revisitable in the center.
 - Customer tabs now: Discover · Tickets · Bookings · Alerts · Profile.
 
+## Phase 15 — Mobile: Organizer Alerts, Media Gallery, Tap-to-Open, EAS build docs (2026-06)
+Bundled clean via `expo export`; backend parses + healthy.
+- **Organizer Alerts**: added the shared `NotificationsScreen` as an **Alerts** tab in `OrganizerTabs` (approval/booking pings). Organizer tabs now: Dashboard · Events · Analytics · Alerts · Profile.
+- **Media Gallery** (`OrgEventEditor`): organizers add multiple event photos from the gallery (`expo-image-picker` multi-select, up to 8) → each uploads to `/api/media/upload` (AI-moderated) → thumbnails grid with remove; `gallery` (absolute URL strings) sent in the create/update payload and loaded/normalised on edit.
+- **Tap-to-Open Alerts**: notifications are now tappable and deep-link by type — booking/refund → Bookings, reminder/waitlist → Tickets, approval → organizer Events (guarded navigate). Booking confirmation `notify()` now carries `meta {booking_id, event_id}`.
+- **APK/AAB**: EAS build cannot run inside Emergent (cloud + signing on Expo servers). `eas.json` already yields APK (`preview` profile) and AAB (`production`); added `mobile/BUILD.md` with the exact commands (`eas login` → `eas init` → `eas build -p android --profile preview|production`). `eas init` also sets `extra.eas.projectId` which activates real push tokens.
+
 ## MOCKED / SIMULATED (pre-Phase-4, historical)
 
 ## Testing
