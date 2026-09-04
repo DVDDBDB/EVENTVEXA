@@ -1,7 +1,10 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { View, Text, StyleSheet, TouchableOpacity, Switch, Alert } from "react-native";
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import api, { apiErr } from "../../api/client";
+import { API_URL } from "../../config";
 import { Screen, Loading, Button, Input, Card, Chip, Badge, H2, Muted } from "../../components/ui";
 import { colors, spacing, font, radius } from "../../theme";
 
@@ -18,8 +21,28 @@ export default function OrgEventEditor({ route, navigation }) {
   const [loading, setLoading] = useState(!!eventId);
   const [saving, setSaving] = useState(false);
   const [busyPub, setBusyPub] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [form, setForm] = useState({ title: "", description: "", genre: "", banner: "", occurrences: [blankOcc()] });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+
+  const pickBanner = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) { Alert.alert("Permission needed", "Allow photo access to pick a banner image."); return; }
+    const res = await ImagePicker.launchImageLibraryAsync({ quality: 0.8, allowsEditing: true, aspect: [16, 9] });
+    if (res.canceled || !res.assets?.length) return;
+    const asset = res.assets[0];
+    setUploading(true);
+    try {
+      const name = asset.fileName || `banner_${Date.now()}.jpg`;
+      const type = asset.mimeType || "image/jpeg";
+      const fd = new FormData();
+      fd.append("file", { uri: asset.uri, name, type });
+      const { data } = await api.post("/media/upload", fd, { headers: { "Content-Type": "multipart/form-data" }, timeout: 120000 });
+      const url = String(data.url || "").startsWith("http") ? data.url : `${API_URL}${data.url}`;
+      set("banner", url);
+    } catch (e) { Alert.alert("Upload failed", apiErr(e)); }
+    finally { setUploading(false); }
+  };
 
   useEffect(() => {
     api.get("/genres").then((r) => setGenres(r.data || [])).catch(() => {});
@@ -110,8 +133,12 @@ export default function OrgEventEditor({ route, navigation }) {
       <Input testID="ev-title" placeholder="Event title" value={form.title} onChangeText={(v) => set("title", v)} autoCapitalize="sentences" />
       <Label>Description</Label>
       <Input testID="ev-desc" placeholder="What's this event about?" value={form.description} onChangeText={(v) => set("description", v)} autoCapitalize="sentences" />
-      <Label>Banner image URL</Label>
-      <Input testID="ev-banner" placeholder="https://…/banner.jpg" value={form.banner} onChangeText={(v) => set("banner", v)} />
+      <Label>Banner image</Label>
+      {form.banner ? <Image source={{ uri: form.banner }} style={styles.bannerPreview} contentFit="cover" /> : null}
+      <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
+        <View style={{ flex: 1 }}><Input testID="ev-banner" placeholder="Paste URL or upload →" value={form.banner} onChangeText={(v) => set("banner", v)} /></View>
+        <Button testID="ev-banner-upload" title={uploading ? "" : "Upload"} loading={uploading} variant="outline" icon="image-outline" onPress={pickBanner} style={{ paddingHorizontal: 16, height: 52 }} />
+      </View>
 
       <Label>Genre</Label>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -178,6 +205,7 @@ export default function OrgEventEditor({ route, navigation }) {
 
 const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: font.small, fontWeight: "600", marginTop: 16, marginBottom: 8 },
+  bannerPreview: { width: "100%", height: 150, borderRadius: radius.md, marginBottom: 10, backgroundColor: colors.cardAlt },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 22 },
   occTitle: { color: colors.text, fontSize: font.h3, fontWeight: "700" },
   switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 4 },

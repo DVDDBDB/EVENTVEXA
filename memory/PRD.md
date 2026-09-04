@@ -220,6 +220,12 @@ Follow-ups on the Expo app (all bundled clean via `expo export`; backend endpoin
 - **Google dev-build config**: added `eas.json` (development/preview/production profiles, dev build = developmentClient), `expo-dev-client` installed, and `app.json` plugins (expo-secure-store/web-browser/image/notifications). Native Google client IDs still go in `app.json extra.googleAndroidClientId / googleIosClientId` (user must create them in Google Cloud Console). 
 - **Deploy readiness**: deployment_agent — backend PASS on every check (compilation, env-only URLs, CORS, supervisor, idempotent seed, auth redirects); the only "blockers" it raised are the Expo app being non-deployable on Emergent (expected — it ships via Expo Go/EAS). Support confirmed `/app/mobile` is auto-excluded from the Emergent Deploy and does not interfere with the frontend+backend deploy.
 
+## Phase 14 — Mobile: In-app banner upload + Notification Center (2026-06)
+Both bundled clean via `expo export`; backend endpoints curl-verified.
+- **In-app banner upload** (`OrgEventEditor`): organizers can pick a banner from the phone gallery (`expo-image-picker`) → uploads to the existing `POST /api/media/upload` (multipart, organizer-only, runs AI image moderation) → stores the absolute URL (`API_URL + /api/media/file/{mid}`, public) as the event banner with a live preview. URL paste still supported.
+- **Notification Center** (`NotificationsScreen`, new customer **Alerts** tab): lists the user's in-app notifications newest-first with type icons + relative time, unread highlight, auto marks-all-read on open, pull-to-refresh. New backend endpoints in `routes_push.py`: `GET /api/notifications`, `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all` (verified). Day-before reminder cron now also writes an in-app notification (`notify(..., "push", "reminder", ...)`) so pushes are revisitable in the center.
+- Customer tabs now: Discover · Tickets · Bookings · Alerts · Profile.
+
 ## MOCKED / SIMULATED (pre-Phase-4, historical)
 
 ## Testing

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request, HTTPException, BackgroundTasks
 
-from core import db, now_iso
+from core import db, now_iso, notify
 from email_service import send_reminder_email, record_email_event
 from whatsapp_service import send_whatsapp
 
@@ -94,6 +94,7 @@ async def _remind(email, mobile, name, title, when, heading, link, kind, user_id
         try:
             from push_service import push_to_user
             await push_to_user(user_id, f"{title} is tomorrow", when, {"type": "reminder"})
+            await notify(user_id, "push", "reminder", f"{title} is tomorrow", when)
         except Exception as e:
             logger.error(f"reminder push failed for {user_id}: {e}")
 

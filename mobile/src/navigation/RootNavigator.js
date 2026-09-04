@@ -21,6 +21,7 @@ import BookingSuccessScreen from "../screens/customer/BookingSuccessScreen";
 import TicketsScreen from "../screens/customer/TicketsScreen";
 import TicketDetailScreen from "../screens/customer/TicketDetailScreen";
 import BookingsScreen from "../screens/customer/BookingsScreen";
+import NotificationsScreen from "../screens/customer/NotificationsScreen";
 import ProfileScreen from "../screens/ProfileScreen";
 
 import OrgDashboardScreen from "../screens/organizer/OrgDashboardScreen";
@@ -80,12 +81,13 @@ function TicketsStack() {
 }
 
 function CustomerTabs() {
-  const icons = { DiscoverTab: "compass", TicketsTab: "ticket", BookingsTab: "receipt", ProfileTab: "person" };
+  const icons = { DiscoverTab: "compass", TicketsTab: "ticket", BookingsTab: "receipt", AlertsTab: "notifications", ProfileTab: "person" };
   return (
     <Tab.Navigator screenOptions={(p) => tabOpts(p, icons)}>
       <Tab.Screen name="DiscoverTab" component={DiscoverStack} options={{ title: "Discover" }} />
       <Tab.Screen name="TicketsTab" component={TicketsStack} options={{ title: "Tickets" }} />
       <Tab.Screen name="BookingsTab" component={BookingsScreen} options={{ title: "Bookings" }} />
+      <Tab.Screen name="AlertsTab" component={NotificationsScreen} options={{ title: "Alerts" }} />
       <Tab.Screen name="ProfileTab" component={ProfileScreen} options={{ title: "Profile" }} />
     </Tab.Navigator>
   );
