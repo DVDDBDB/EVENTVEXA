@@ -15,7 +15,7 @@ RESEND_API_URL = "https://api.resend.com/emails"
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 RESEND_FROM_EMAIL = os.environ.get("RESEND_FROM_EMAIL", "")
 RESEND_REPLY_TO = os.environ.get("RESEND_REPLY_TO")
-EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "Eventra")
+EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "EventVexa")
 EMAIL_LOGO_URL = os.environ.get("EMAIL_LOGO_URL", "")
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL") or RESEND_REPLY_TO or ""
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "").rstrip("/")
@@ -162,9 +162,9 @@ def _wrap(inner: str) -> str:
     logo = (f'<img src="{escape(EMAIL_LOGO_URL)}" alt="{escape(EMAIL_FROM_NAME)}" '
             f'height="40" style="height:40px;display:block;border:0;outline:none"/>'
             if EMAIL_LOGO_URL else
-            f'<span style="color:#E63946;font-family:Arial,sans-serif;font-size:22px;'
+            f'<span style="color:#7C3AED;font-family:Arial,sans-serif;font-size:22px;'
             f'font-weight:800;letter-spacing:-0.5px">{escape(EMAIL_FROM_NAME)}</span>')
-    contact = (f'<a href="mailto:{escape(SUPPORT_EMAIL)}" style="color:#E63946;text-decoration:none">{escape(SUPPORT_EMAIL)}</a>'
+    contact = (f'<a href="mailto:{escape(SUPPORT_EMAIL)}" style="color:#7C3AED;text-decoration:none">{escape(SUPPORT_EMAIL)}</a>'
                if SUPPORT_EMAIL else "")
     footer_links = []
     if APP_BASE_URL:
@@ -177,10 +177,10 @@ def _wrap(inner: str) -> str:
     return (f'<table role="presentation" width="100%" style="background:#F4F4F5;padding:0;margin:0">'
             f'<tr><td align="center" style="padding:32px 12px">'
             f'<table role="presentation" width="560" style="background:#FFFFFF;border:1px solid #E5E5E5;border-radius:12px;overflow:hidden">'
-            f'<tr><td style="background:#0A0A0B;padding:20px 28px">{logo}</td></tr>'
-            f'<tr><td style="height:4px;background:#E63946;line-height:4px;font-size:0">&nbsp;</td></tr>'
-            f'<tr><td style="padding:28px;font-family:Arial,sans-serif;color:#0A0A0B;font-size:15px;line-height:1.6">{inner}</td></tr>'
-            f'<tr><td style="background:#0A0A0B;padding:20px 28px;font-family:Arial,sans-serif">'
+            f'<tr><td style="background:#16142E;padding:20px 28px">{logo}</td></tr>'
+            f'<tr><td style="height:4px;background:#7C3AED;line-height:4px;font-size:0">&nbsp;</td></tr>'
+            f'<tr><td style="padding:28px;font-family:Arial,sans-serif;color:#16142E;font-size:15px;line-height:1.6">{inner}</td></tr>'
+            f'<tr><td style="background:#16142E;padding:20px 28px;font-family:Arial,sans-serif">'
             f'<p style="color:#BBB;font-size:12px;margin:0 0 6px;line-height:1.6">{footer_line}</p>'
             f'<p style="color:#666;font-size:11px;margin:0;line-height:1.6">© {escape(EMAIL_FROM_NAME)}. We never ask for your password, OTP or card details by email.</p>'
             f'</td></tr>'
@@ -190,7 +190,7 @@ def _wrap(inner: str) -> str:
 async def send_otp_email(to: str, name: str, otp: str, purpose: str = "verify your email"):
     inner = (f'<p>Hi {escape(name or "there")},</p>'
              f'<p>Use the following One-Time Password to {escape(purpose)}. It expires in 10 minutes.</p>'
-             f'<p style="font-size:34px;font-weight:800;letter-spacing:8px;color:#E63946;margin:24px 0">{escape(otp)}</p>'
+             f'<p style="font-size:34px;font-weight:800;letter-spacing:8px;color:#7C3AED;margin:24px 0">{escape(otp)}</p>'
              f'<p>If you did not request this, you can safely ignore this email.</p>')
     return await send_email(to=to, subject=f"{EMAIL_FROM_NAME} verification code: {otp}",
                             html=_wrap(inner), kind="otp")
@@ -204,7 +204,7 @@ async def send_generic_email(to: str, name: str, heading: str, lines: list, kind
 
 
 def _btn(href: str, label: str) -> str:
-    return (f'<a href="{escape(href)}" style="display:inline-block;background:#E63946;color:#fff;'
+    return (f'<a href="{escape(href)}" style="display:inline-block;background:#7C3AED;color:#fff;'
             f'text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px;'
             f'font-family:Arial,sans-serif;font-size:14px">{escape(label)}</a>')
 
@@ -257,7 +257,7 @@ async def send_ticket_email(*, to: str, name: str, booking: dict, tickets: list,
     return await send_email(
         to=to, subject=f"{EMAIL_FROM_NAME}: Your tickets for {booking.get('event_title','your event')}",
         html=_wrap(inner), kind="ticket",
-        attachments=[{"filename": f"Eventra-Ticket-{(booking.get('id') or 'ticket')[:12]}.pdf",
+        attachments=[{"filename": f"EventVexa-Ticket-{(booking.get('id') or 'ticket')[:12]}.pdf",
                       "content": base64.b64encode(pdf_bytes).decode()}],
     )
 

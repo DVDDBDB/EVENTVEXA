@@ -582,7 +582,7 @@ async def buy_services(body: ServiceOrderBody, user=Depends(require_roles("organ
     await db.service_orders.insert_one(dict(order))
     invoice = {"id": gen_id("inv_"), "invoice_number": f"SRV-{gen_id()[:6].upper()}", "type": "service",
                "order_id": order["id"], "buyer": {"id": user["id"], "name": user.get("name"), "email": user["email"]},
-               "seller": {"id": "eventra", "name": "Eventra"}, "line_items": items, "subtotal": round(subtotal, 2),
+               "seller": {"id": "eventra", "name": "EventVexa"}, "line_items": items, "subtotal": round(subtotal, 2),
                "tax": round(gst_total, 2), "total": total, "status": "paid",
                "txn_ref": gen_id("txn_").upper()[:14], "created_at": now_iso()}
     await db.invoices.insert_one(dict(invoice))

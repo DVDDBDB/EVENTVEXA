@@ -24,7 +24,7 @@ export default function Tickets() {
 
   const nativeShare = async (t) => {
     const url = shareLink(t);
-    const data = { title: `${t.event_title} — Eventra Ticket`, text: `My ticket for ${t.event_title} (${t.category})`, url };
+    const data = { title: `${t.event_title} — EventVexa Ticket`, text: `My ticket for ${t.event_title} (${t.category})`, url };
     try {
       if (navigator.share) { await navigator.share(data); }
       else { await navigator.clipboard.writeText(url); toast.success("Ticket link copied to clipboard."); }

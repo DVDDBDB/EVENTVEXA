@@ -3,7 +3,7 @@ import { ShareNetwork, WhatsappLogo, EnvelopeSimple, ChatText, LinkSimple } from
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "./ui/dropdown-menu";
 import { toast } from "sonner";
 
-export default function ShareMenu({ url, title = "Eventra", text, trigger, testid = "share-menu", align = "end" }) {
+export default function ShareMenu({ url, title = "EventVexa", text, trigger, testid = "share-menu", align = "end" }) {
   const shareUrl = url || (typeof window !== "undefined" ? window.location.href : "");
   const msg = text || title;
   const canNative = typeof navigator !== "undefined" && !!navigator.share;

@@ -32,7 +32,7 @@ export default function BecomeOrganizer() {
               Everything you need to run <span className="text-primary">unforgettable events</span>
             </h1>
             <p className="mt-6 text-lg text-muted-foreground max-w-xl">
-              Sell tickets, invite guests, message attendees, scan entries and get paid — powered end-to-end by AI. Eventra is your complete event operating system.
+              Sell tickets, invite guests, message attendees, scan entries and get paid — powered end-to-end by AI. EventVexa is your complete event operating system.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button onClick={go} className="rounded-full h-12 px-7 text-base" data-testid="signup-organizer-btn">

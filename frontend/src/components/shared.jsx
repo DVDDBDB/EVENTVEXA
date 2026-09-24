@@ -1,15 +1,12 @@
 import React from "react";
 import { CircleNotch, Ticket, ImageBroken } from "@phosphor-icons/react";
 
+const EVENTVEXA_LOGO = "https://static.prod-images.emergentagent.com/jobs/e3165127-5388-40d7-9fc8-b89681764053/images/b36b78ceab3508e0c2bd03219204016c60856f78539f7ef075851ceb96295279.jpeg";
+
 export function Logo({ dark = false, className = "" }) {
   return (
-    <div className={`flex items-center gap-2 ${className}`}>
-      <span className="grid place-items-center w-8 h-8 rounded-md bg-primary text-primary-foreground">
-        <Ticket weight="fill" size={20} />
-      </span>
-      <span className={`font-heading font-bold text-xl tracking-tight ${dark ? "text-white" : "text-foreground"}`}>
-        Eventra
-      </span>
+    <div className={`flex items-center ${className}`}>
+      <img src={EVENTVEXA_LOGO} alt="EventVexa" className="h-9 w-auto" />
     </div>
   );
 }

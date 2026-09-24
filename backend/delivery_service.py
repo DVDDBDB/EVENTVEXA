@@ -35,7 +35,7 @@ async def deliver_tickets(booking_id: str):
 
     first = tickets[0] if tickets else None
     tlink = f"{APP_BASE_URL}/t/{first['share_token']}" if (first and APP_BASE_URL) else (f"{APP_BASE_URL}/bookings/{booking_id}" if APP_BASE_URL else "")
-    msg = (f"Your Eventra ticket for {b['event_title']} ({b.get('occurrence_label','')}) is confirmed. "
+    msg = (f"Your EventVexa ticket for {b['event_title']} ({b.get('occurrence_label','')}) is confirmed. "
            f"{b.get('ticket_count', len(tickets))} ticket(s)." + (f" View: {tlink}" if tlink else ""))
     wa = await send_whatsapp(user.get("mobile") if user else None, msg)
 

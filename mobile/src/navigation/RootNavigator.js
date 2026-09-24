@@ -130,7 +130,7 @@ function AdminTabs() {
 
 export default function RootNavigator() {
   const { user, loading } = useAuth();
-  if (loading) return <View style={{ flex: 1, backgroundColor: colors.bg }}><Loading label="Loading Eventra…" /></View>;
+  if (loading) return <View style={{ flex: 1, backgroundColor: colors.bg }}><Loading label="Loading EventVexa…" /></View>;
   if (!user) return <AuthStack />;
   if (user.role === "organizer") return <OrganizerTabs />;
   if (user.role === "admin") return <AdminTabs />;

@@ -39,7 +39,7 @@ export default function MyBookings() {
   const shareLink = (t) => `${window.location.origin}/t/${t.share_token}`;
   const nativeShare = async (t) => {
     const url = shareLink(t);
-    try { if (navigator.share) await navigator.share({ title: `${t.event_title} — Eventra Ticket`, text: `My ticket for ${t.event_title}`, url }); else { await navigator.clipboard.writeText(url); toast.success("Ticket link copied."); } } catch {}
+    try { if (navigator.share) await navigator.share({ title: `${t.event_title} — EventVexa Ticket`, text: `My ticket for ${t.event_title}`, url }); else { await navigator.clipboard.writeText(url); toast.success("Ticket link copied."); } } catch {}
   };
   const copyLink = async (t) => { try { await navigator.clipboard.writeText(shareLink(t)); toast.success("Secure ticket link copied."); } catch { toast.error("Couldn't copy link."); } };
 

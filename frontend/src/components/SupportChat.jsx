@@ -97,7 +97,7 @@ export default function SupportChat() {
               {hasAdmin ? <Headset weight="fill" size={16} /> : <Sparkle weight="fill" size={16} />}
             </span>
             <div>
-              <div className="font-heading font-semibold text-sm">Eventra Support</div>
+              <div className="font-heading font-semibold text-sm">EventVexa Support</div>
               <div className="text-[11px] text-background/60">
                 {hasAdmin ? "A team member has joined" : "AI answers instantly · human on request"}
               </div>
@@ -108,7 +108,7 @@ export default function SupportChat() {
             {msgs.length === 0 && (
               <div className="flex justify-start">
                 <div className="max-w-[82%] px-3 py-2 rounded-2xl rounded-bl-sm bg-muted text-sm leading-relaxed">
-                  Hi! I'm Eventra's assistant. Ask me about services, wallet, settlements, tickets or organizing — I'll answer right away, or connect you to a human.
+                  Hi! I'm EventVexa's assistant. Ask me about services, wallet, settlements, tickets or organizing — I'll answer right away, or connect you to a human.
                 </div>
               </div>
             )}

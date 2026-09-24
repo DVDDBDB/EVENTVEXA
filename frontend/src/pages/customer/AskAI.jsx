@@ -19,7 +19,7 @@ const SUGGESTIONS = [
 export default function AskAI() {
   const { city } = useOutletContext();
   const [messages, setMessages] = useState([
-    { role: "ai", text: `Hi! I'm your Eventra assistant. Tell me what you're in the mood for in ${city} and I'll find real events for you.` },
+    { role: "ai", text: `Hi! I'm your EventVexa assistant. Tell me what you're in the mood for in ${city} and I'll find real events for you.` },
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);

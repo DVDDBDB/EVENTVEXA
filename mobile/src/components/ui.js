@@ -5,7 +5,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { colors, radius, font, spacing } from "../theme";
+import { LinearGradient } from "expo-linear-gradient";
+import { colors, radius, font, spacing, gradient } from "../theme";
 
 export function money(n, symbol = "₹") {
   const v = Number(n || 0);
@@ -37,23 +38,30 @@ export function Screen({ children, scroll, refreshing, onRefresh, style, edges }
 }
 
 export function Button({ title, onPress, loading, disabled, variant = "primary", icon, style, testID }) {
-  const bg = variant === "primary" ? colors.primary : variant === "ghost" ? "transparent" : colors.cardAlt;
+  const isPrimary = variant === "primary";
   const brd = variant === "outline" || variant === "ghost" ? colors.border : "transparent";
-  const txt = variant === "primary" ? "#fff" : colors.text;
+  const txt = isPrimary ? "#fff" : colors.text;
+  const content = loading ? <ActivityIndicator color={txt} /> : (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      {icon ? <Ionicons name={icon} size={18} color={txt} /> : null}
+      {title ? <Text style={[styles.btnTxt, { color: txt }]}>{title}</Text> : null}
+    </View>
+  );
+  if (isPrimary) {
+    return (
+      <TouchableOpacity testID={testID} activeOpacity={0.85} onPress={onPress} disabled={disabled || loading}
+        style={[{ borderRadius: radius.pill, overflow: "hidden", opacity: disabled ? 0.5 : 1 }, style]}>
+        <LinearGradient colors={gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.btn, { width: "100%" }]}>
+          {content}
+        </LinearGradient>
+      </TouchableOpacity>
+    );
+  }
+  const bg = variant === "ghost" ? "transparent" : colors.cardAlt;
   return (
-    <TouchableOpacity
-      testID={testID}
-      activeOpacity={0.85}
-      onPress={onPress}
-      disabled={disabled || loading}
-      style={[styles.btn, { backgroundColor: bg, borderColor: brd, borderWidth: brd === "transparent" ? 0 : 1, opacity: disabled ? 0.5 : 1 }, style]}
-    >
-      {loading ? <ActivityIndicator color={txt} /> : (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {icon ? <Ionicons name={icon} size={18} color={txt} /> : null}
-          <Text style={[styles.btnTxt, { color: txt }]}>{title}</Text>
-        </View>
-      )}
+    <TouchableOpacity testID={testID} activeOpacity={0.85} onPress={onPress} disabled={disabled || loading}
+      style={[styles.btn, { backgroundColor: bg, borderColor: brd, borderWidth: brd === "transparent" ? 0 : 1, opacity: disabled ? 0.5 : 1 }, style]}>
+      {content}
     </TouchableOpacity>
   );
 }

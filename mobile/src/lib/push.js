@@ -21,7 +21,7 @@ export async function registerForPush() {
 
     if (Platform.OS === "android") {
       await Notifications.setNotificationChannelAsync("default", {
-        name: "Eventra",
+        name: "EventVexa",
         importance: Notifications.AndroidImportance.MAX,
         lightColor: "#E63946",
       });

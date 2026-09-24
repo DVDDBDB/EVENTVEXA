@@ -165,7 +165,7 @@ DEFAULT_CONFIG = {
     "auto_settlement": {"enabled": True, "min_amount": 100},
     "wallet_refund": {"enabled": True, "min_amount": 100},
     "booking_fee_label": "Convenience Fee",
-    "brand_name": "Eventra",
+    "brand_name": "EventVexa",
 }
 
 

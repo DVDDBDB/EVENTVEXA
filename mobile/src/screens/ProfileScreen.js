@@ -16,7 +16,7 @@ export default function ProfileScreen() {
       <View style={styles.head}>
         <View style={styles.avatar}><Text style={styles.avatarTxt}>{initials}</Text></View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.name}>{user.name || "Eventra user"}</Text>
+          <Text style={styles.name}>{user.name || "EventVexa user"}</Text>
           <Text style={styles.email}>{user.email}</Text>
           <View style={{ marginTop: 6 }}><Badge label={user.role} tone="primary" /></View>
         </View>
@@ -30,7 +30,7 @@ export default function ProfileScreen() {
       </Card>
 
       <Button testID="logout-btn" title="Log out" variant="outline" icon="log-out-outline" onPress={logout} style={{ marginTop: 24 }} />
-      <Text style={styles.ver}>Eventra Mobile · v1.0</Text>
+      <Text style={styles.ver}>EventVexa Mobile · v1.0</Text>
     </Screen>
   );
 }

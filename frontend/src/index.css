@@ -4,48 +4,49 @@
 
 @layer base {
   :root {
-    --background: 0 0% 98%;
-    --foreground: 240 6% 4%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 6% 4%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 6% 4%;
-    --primary: 355 78% 56%;
+    --background: 245 44% 9%;
+    --foreground: 0 0% 98%;
+    --card: 245 40% 13%;
+    --card-foreground: 0 0% 98%;
+    --popover: 245 40% 13%;
+    --popover-foreground: 0 0% 98%;
+    --primary: 262 83% 58%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 94%;
-    --secondary-foreground: 240 6% 4%;
-    --muted: 0 0% 94%;
-    --muted-foreground: 240 3% 43%;
-    --accent: 210 49% 23%;
-    --accent-foreground: 0 0% 100%;
+    --secondary: 245 30% 18%;
+    --secondary-foreground: 0 0% 98%;
+    --muted: 245 30% 18%;
+    --muted-foreground: 245 16% 70%;
+    --accent: 245 35% 24%;
+    --accent-foreground: 0 0% 98%;
     --destructive: 353 96% 43%;
     --destructive-foreground: 0 0% 100%;
-    --border: 0 0% 90%;
-    --input: 0 0% 88%;
-    --ring: 355 78% 56%;
+    --border: 245 28% 22%;
+    --input: 245 28% 22%;
+    --ring: 262 83% 58%;
     --radius: 0.5rem;
-    --navy: 210 49% 23%;
+    --navy: 245 40% 30%;
   }
   .dark {
-    --background: 240 6% 4%;
+    --background: 245 44% 9%;
     --foreground: 0 0% 98%;
-    --card: 240 5% 8%;
+    --card: 245 40% 13%;
     --card-foreground: 0 0% 98%;
-    --popover: 240 5% 8%;
+    --popover: 245 40% 13%;
     --popover-foreground: 0 0% 98%;
-    --primary: 355 78% 56%;
+    --primary: 262 83% 58%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 240 4% 14%;
+    --secondary: 245 30% 18%;
     --secondary-foreground: 0 0% 98%;
-    --muted: 240 4% 14%;
-    --muted-foreground: 240 5% 65%;
-    --accent: 210 40% 40%;
-    --accent-foreground: 0 0% 100%;
+    --muted: 245 30% 18%;
+    --muted-foreground: 245 16% 70%;
+    --accent: 245 35% 24%;
+    --accent-foreground: 0 0% 98%;
     --destructive: 353 96% 43%;
     --destructive-foreground: 0 0% 98%;
-    --border: 240 4% 16%;
-    --input: 240 4% 16%;
-    --ring: 355 78% 56%;
+    --border: 245 28% 22%;
+    --input: 245 28% 22%;
+    --ring: 262 83% 58%;
+    --navy: 245 40% 30%;
   }
 }
 
@@ -64,6 +65,11 @@
 }
 
 @layer components {
+  .brand-gradient { background-image: linear-gradient(135deg, #7C3AED 0%, #C026D3 50%, #F97316 100%); }
+  .text-brand-gradient {
+    background: linear-gradient(135deg, #7C3AED 0%, #C026D3 50%, #F97316 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
   .overline {
     @apply text-xs uppercase tracking-[0.2em] text-muted-foreground font-medium;
   }

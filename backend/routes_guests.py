@@ -293,7 +293,7 @@ async def rsvp_ticket_pdf(token: str):
               "show_date": t["show_date"], "show_time": t["show_time"], "venue": t["venue"],
               "city": t["city"], "ticket_count": 1, "paid": False, "map_link": t.get("map_link")}
     pdf = build_ticket_pdf(pseudo, [t])
-    fn = f"Eventra-Pass-{(t.get('event_title') or 'event')[:24]}.pdf".replace(" ", "_")
+    fn = f"EventVexa-Pass-{(t.get('event_title') or 'event')[:24]}.pdf".replace(" ", "_")
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{fn}"'})
 

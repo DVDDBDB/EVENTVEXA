@@ -8,7 +8,7 @@ import api, { apiErr } from "../lib/api";
 export default function AIChatbot() {
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState([
-    { from: "bot", text: "Hi! I'm Eventra's AI assistant. Ask me about bookings, tickets, refunds, checkpoints or organizing." },
+    { from: "bot", text: "Hi! I'm EventVexa's AI assistant. Ask me about bookings, tickets, refunds, checkpoints or organizing." },
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -62,7 +62,7 @@ export default function AIChatbot() {
           <div className="bg-foreground text-background px-4 py-3 flex items-center gap-2">
             <span className="grid place-items-center w-8 h-8 rounded-full bg-primary"><Sparkle weight="fill" size={16} /></span>
             <div>
-              <div className="font-heading font-semibold text-sm">Eventra Assistant</div>
+              <div className="font-heading font-semibold text-sm">EventVexa Assistant</div>
               <div className="text-[11px] text-background/60">AI-powered · replies in seconds</div>
             </div>
           </div>

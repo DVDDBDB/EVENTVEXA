@@ -54,7 +54,7 @@ export default function EventCard({ event, ratio = "poster", featured = false })
             className="w-8 h-8 grid place-items-center rounded-full glass-dark text-white hover:scale-110 transition-transform">
             <Heart size={16} weight={liked ? "fill" : "regular"} className={liked ? "text-primary" : "text-white"} />
           </button>
-          <ShareMenu url={shareUrl} title={event.title} text={`Check out ${event.title} on Eventra`} testid={`card-share-${event.id}`}
+          <ShareMenu url={shareUrl} title={event.title} text={`Check out ${event.title} on EventVexa`} testid={`card-share-${event.id}`}
             trigger={
               <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} data-testid={`card-share-btn-${event.id}`} aria-label="Share"
                 className="w-8 h-8 grid place-items-center rounded-full glass-dark text-white hover:scale-110 transition-transform">

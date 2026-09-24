@@ -261,7 +261,7 @@ export default function EventDetail() {
       await loadRazorpay();
       const rzp = new window.Razorpay({
         key: order.key_id, amount: order.amount, currency: order.currency, order_id: order.order_id,
-        name: "Eventra", description: event.title,
+        name: "EventVexa", description: event.title,
         prefill: { name: user?.name || "", email: user?.email || "", contact: user?.mobile || "" },
         notes: { event_id: id },
         theme: { color: "#E63946" },
@@ -321,7 +321,7 @@ export default function EventDetail() {
                   className={`inline-flex items-center gap-1.5 px-3 h-9 rounded-full border text-xs font-semibold transition-colors ${wished ? "border-navy text-navy bg-navy/5" : "border-border text-muted-foreground hover:text-foreground"}`}>
                   <BookmarkSimple size={15} weight={wished ? "fill" : "regular"} /> {wished ? "Saved" : "Notify me"}
                 </button>
-                <ShareMenu url={shareUrl} title={event.title} text={`Check out ${event.title} on Eventra`} testid="event-share"
+                <ShareMenu url={shareUrl} title={event.title} text={`Check out ${event.title} on EventVexa`} testid="event-share"
                   trigger={
                     <button data-testid="share-event-btn" className="inline-flex items-center gap-1.5 px-3 h-9 rounded-full border border-border text-xs font-semibold text-muted-foreground hover:text-foreground"><ShareNetwork size={15} /> Share</button>
                   } />

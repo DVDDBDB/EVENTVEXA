@@ -21,13 +21,13 @@ import routes_wallet, routes_attendees
 import routes_media, routes_finance
 import routes_public, routes_chat, routes_tutorial, routes_push
 
-app = FastAPI(title="Eventra API")
+app = FastAPI(title="EventVexa API")
 api_router = APIRouter(prefix="/api")
 
 
 @api_router.get("/")
 async def root():
-    return {"message": "Eventra API is running", "status": "ok"}
+    return {"message": "EventVexa API is running", "status": "ok"}
 
 
 for mod in (routes_auth, routes_catalog, routes_profile, routes_booking,
@@ -66,7 +66,7 @@ async def startup():
     except Exception as e:
         logger.warning(f"Index setup: {e}")
     await seed.run_seed()
-    logger.info("Eventra startup complete")
+    logger.info("EventVexa startup complete")
 
 
 @app.on_event("shutdown")

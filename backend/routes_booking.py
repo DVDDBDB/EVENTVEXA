@@ -288,7 +288,7 @@ async def create_booking(body: BookBody, background: BackgroundTasks, user=Depen
             await record_redemption(q["coupon"], user["id"], booking_id, q["discount"])
         invoice = {"id": gen_id("inv_"), "invoice_number": _inv_no(), "type": "ticket", "booking_id": booking_id,
                    "buyer": {"id": user["id"], "name": user.get("name"), "email": user["email"]},
-                   "seller": {"id": event.get("organizer_id"), "name": "Eventra (on behalf of organizer)"},
+                   "seller": {"id": event.get("organizer_id"), "name": "EventVexa (on behalf of organizer)"},
                    "line_items": q["line_items"], "subtotal": q["subtotal"], "discount": q["discount"],
                    "convenience_fee": q["convenience_fee"], "tax": q["gst"], "credits": q["credits_amount"],
                    "total": q["total"], "status": "paid", "txn_ref": gen_id("txn_").upper()[:14],
@@ -401,7 +401,7 @@ async def booking_ticket_pdf(booking_id: str, user=Depends(get_current_user)):
         raise HTTPException(404, "Booking not found")
     tickets = await db.tickets.find({"booking_id": booking_id}, {"_id": 0}).to_list(50)
     pdf = build_ticket_pdf(b, tickets)
-    fn = f"Eventra-Ticket-{(b.get('event_title') or 'event')[:24]}.pdf".replace(" ", "_")
+    fn = f"EventVexa-Ticket-{(b.get('event_title') or 'event')[:24]}.pdf".replace(" ", "_")
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{fn}"'})
 

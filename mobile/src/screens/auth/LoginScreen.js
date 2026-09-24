@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { useAuth } from "../../context/AuthContext";
 import { Button, Input, H1, Muted, Overline } from "../../components/ui";
 import { apiErr } from "../../api/client";
-import { colors, spacing, font } from "../../theme";
+import { colors, spacing, font, LOGO_URL } from "../../theme";
 import GoogleButton from "../../components/GoogleButton";
 
 export default function LoginScreen({ navigation }) {
@@ -25,8 +25,7 @@ export default function LoginScreen({ navigation }) {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.wrap} keyboardShouldPersistTaps="handled">
         <View style={styles.brand}>
-          <View style={styles.logoMark}><Text style={styles.logoTxt}>E</Text></View>
-          <Text style={styles.brandTxt}>Eventra</Text>
+          <Image source={{ uri: LOGO_URL }} style={{ width: 190, height: 56 }} contentFit="contain" />
         </View>
         <Overline>Welcome back</Overline>
         <H1 style={{ marginTop: 6, marginBottom: 20 }}>Book unforgettable{"\n"}experiences.</H1>

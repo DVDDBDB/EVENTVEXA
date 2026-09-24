@@ -1,4 +1,4 @@
-"""Branded Eventra e-ticket PDF (one ticket per page)."""
+"""Branded EventVexa e-ticket PDF (one ticket per page)."""
 import io
 import base64
 from reportlab.lib.pagesizes import A4
@@ -35,7 +35,7 @@ def _draw_ticket(c, booking, t, idx, total):
     c.rect(0, H - 92, W, 92, fill=1, stroke=0)
     c.setFillColorRGB(*RED)
     c.setFont("Helvetica-Bold", 24)
-    c.drawString(40, H - 58, "EVENTRA")
+    c.drawString(40, H - 58, "EVENTVEXA")
     c.setFillColorRGB(1, 1, 1)
     c.setFont("Helvetica-Bold", 12)
     c.drawRightString(W - 40, H - 50, "E-TICKET")

@@ -173,7 +173,7 @@ async def verify_email_otp(body: OTPVerifyBody):
                 "id": gen_id(), "user_id": user["id"], "status": "incomplete",
                 "created_at": now_iso(), "updated_at": now_iso()})
     await audit_log(user["id"], "auth.email_verified", "user", user["id"])
-    await send_generic_email(email, user.get("name"), "Welcome to Eventra",
+    await send_generic_email(email, user.get("name"), "Welcome to EventVexa",
                              ["Your email is verified and your account is active.",
                               "You can now explore and book events."])
     fresh = await db.users.find_one({"id": user["id"]})
@@ -292,7 +292,7 @@ async def google_auth(body: GoogleBody):
                                                       "status": "available", "created_at": now_iso()})
             await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": bonus}})
         try:
-            await send_generic_email(email, name, "Welcome to Eventra", [
+            await send_generic_email(email, name, "Welcome to EventVexa", [
                 "Your account is ready — you signed in with Google.",
                 "Discover events, book tickets and manage your bookings anytime.",
                 "Need a hand? Just reply to this email or open Live Support in the app.",
@@ -362,7 +362,7 @@ async def google_id_token_login(body: GoogleIdTokenBody):
                                                       "status": "available", "created_at": now_iso()})
             await db.users.update_one({"id": user["id"]}, {"$inc": {"rewards_balance": bonus}})
         try:
-            await send_generic_email(email, name, "Welcome to Eventra", [
+            await send_generic_email(email, name, "Welcome to EventVexa", [
                 "Your account is ready — you signed in with Google.",
                 "Discover events, book tickets and manage your bookings anytime.",
             ], kind="welcome")

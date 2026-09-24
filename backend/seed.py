@@ -73,14 +73,14 @@ async def run_seed():
     if not existing:
         await db.users.insert_one({
             "id": gen_id("user_"), "email": admin_email, "password_hash": hash_password(admin_pw),
-            "role": "admin", "name": "Eventra Admin", "first_name": "Eventra", "last_name": "Admin",
+            "role": "admin", "name": "EventVexa Admin", "first_name": "EventVexa", "last_name": "Admin",
             "email_verified": True, "mobile_verified": False, "google_linked": False, "status": "active",
             "rewards_balance": 0, "created_at": now_iso(), "updated_at": now_iso()})
     elif not verify_password(admin_pw, existing.get("password_hash") or ""):
         await db.users.update_one({"email": admin_email}, {"$set": {"password_hash": hash_password(admin_pw), "role": "admin"}})
 
     if not await db.config.find_one({"key": "platform"}):
-        await db.config.insert_one({"key": "platform", "brand_name": "Eventra"})
+        await db.config.insert_one({"key": "platform", "brand_name": "EventVexa"})
 
     if await db.cities.count_documents({}) == 0:
         await db.cities.insert_many([{"id": gen_id("city_"), "name": c, "enabled": True} for c in CITIES])
@@ -100,8 +100,8 @@ async def run_seed():
 
     if await db.legal_docs.count_documents({}) == 0:
         legal = [
-            ("privacy-policy", "Privacy Policy", "<p>Eventra respects your privacy. We collect only the data needed to provide ticketing, discovery and organizer services, and we protect sensitive documents (GST, PAN, bank) with encryption and role-based access.</p>"),
-            ("customer-terms", "Customer Terms", "<p>By booking on Eventra you agree to event-specific refund and cancellation rules, valid ticket usage, and fair use of AI discovery features.</p>"),
+            ("privacy-policy", "Privacy Policy", "<p>EventVexa respects your privacy. We collect only the data needed to provide ticketing, discovery and organizer services, and we protect sensitive documents (GST, PAN, bank) with encryption and role-based access.</p>"),
+            ("customer-terms", "Customer Terms", "<p>By booking on EventVexa you agree to event-specific refund and cancellation rules, valid ticket usage, and fair use of AI discovery features.</p>"),
             ("organizer-terms", "Organizer Terms", "<p>Organizers must complete KYC, sign the platform agreement, and comply with settlement, tax and content policies before publishing events.</p>"),
             ("refund-policy", "Refund Policy", "<p>Refunds follow each event's stated policy. Convenience fees may be non-refundable. Cancelled events are refunded in full.</p>"),
             ("cancellation-policy", "Cancellation Policy", "<p>Customers may cancel eligible bookings before the event's cancellation cut-off. Rewards earned are reversed on cancellation.</p>"),
@@ -112,9 +112,9 @@ async def run_seed():
 
     if await db.agreement_templates.count_documents({}) == 0:
         await db.agreement_templates.insert_one({
-            "id": gen_id("agr_"), "version": "1.0", "title": "Eventra Organizer Agreement",
-            "content": ("<h3>Eventra Organizer Agreement (v1.0)</h3>"
-                        "<p>This agreement governs the relationship between the Organizer and Eventra. By signing, the Organizer agrees to:</p>"
+            "id": gen_id("agr_"), "version": "1.0", "title": "EventVexa Organizer Agreement",
+            "content": ("<h3>EventVexa Organizer Agreement (v1.0)</h3>"
+                        "<p>This agreement governs the relationship between the Organizer and EventVexa. By signing, the Organizer agrees to:</p>"
                         "<ul><li>Provide accurate KYC, GST and PAN information.</li>"
                         "<li>Honour all confirmed bookings and stated refund policies.</li>"
                         "<li>Accept platform commission and settlement terms.</li>"

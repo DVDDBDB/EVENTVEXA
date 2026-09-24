@@ -42,7 +42,7 @@ export default function Wallet() {
       await loadRazorpay();
       const rzp = new window.Razorpay({
         key: order.key_id, amount: order.amount, currency: order.currency, order_id: order.order_id,
-        name: "Eventra · Services Wallet", description: `Add ${money(amt)} to wallet`,
+        name: "EventVexa · Services Wallet", description: `Add ${money(amt)} to wallet`,
         prefill: { name: user?.name || "", email: user?.email || "", contact: user?.mobile || "" },
         theme: { color: "#E63946" },
         handler: async (r) => {

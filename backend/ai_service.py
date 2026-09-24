@@ -76,7 +76,7 @@ async def find_events(query: str, city: str, candidates: list, session_id: str):
         "date": (event_dates(e) or [None])[0], "min_price": event_min_price(e),
         "tags": e.get("tags", []), "summary": (e.get("description") or "")[:160],
     } for e in candidates]
-    system = ("You are Eventra's AI event discovery assistant for India. You ONLY recommend events from the "
+    system = ("You are EventVexa's AI event discovery assistant for India. You ONLY recommend events from the "
               "provided list. NEVER invent events, prices or dates. Understand city, date, genre, budget, mood, "
               "occasion, group and family/age suitability from the user's message.")
     prompt = (f"User city: {city}\nUser request: {query}\n\nAvailable events (JSON):\n{json.dumps(slim)}\n\n"
@@ -99,7 +99,7 @@ async def find_events(query: str, city: str, candidates: list, session_id: str):
 
 # ---------------- Organizer: create event draft ----------------
 async def create_event_draft(prompt: str, genres: list, cities: list, session_id: str):
-    system = ("You are Eventra's AI event creation assistant for India. Generate a complete, professional event "
+    system = ("You are EventVexa's AI event creation assistant for India. Generate a complete, professional event "
               "draft from the organizer's request. Use Indian context and INR pricing.")
     user = (f"Available genres: {genres}\nKnown cities: {cities}\n\nOrganizer request: {prompt}\n\n"
             "Return JSON: {\"title\":..,\"description\":..(120-200 words),\"highlights\":[3-5 strings],"
@@ -129,7 +129,7 @@ async def create_event_draft(prompt: str, genres: list, cities: list, session_id
 
 # ---------------- Organizer: AI package builder ----------------
 async def build_package_questions(context: dict, services: list, session_id: str):
-    system = ("You are Eventra's AI Event Package advisor. Ask 3-7 concise questions to recommend the best mix of "
+    system = ("You are EventVexa's AI Event Package advisor. Ask 3-7 concise questions to recommend the best mix of "
               "platform services. Prefer selectable answers over typing.")
     user = (f"Event context: {json.dumps(context)}\nAvailable service categories: "
             f"{sorted(set(s['category'] for s in services))}\n\n"
@@ -159,7 +159,7 @@ async def build_package_questions(context: dict, services: list, session_id: str
 
 
 async def question_help(question: dict, context: dict, kind: str, session_id: str):
-    system = "You are Eventra's helpful AI advisor. Be concise and simple."
+    system = "You are EventVexa's helpful AI advisor. Be concise and simple."
     if kind == "explain":
         prompt = f"Explain this question simply in 2 sentences for an event organizer: {question.get('text')}. Context: {json.dumps(context)}"
     else:
@@ -171,7 +171,7 @@ async def question_help(question: dict, context: dict, kind: str, session_id: st
 async def build_packages(context: dict, answers: dict, services: list, session_id: str):
     slim = [{"id": s["id"], "name": s["name"], "category": s["category"], "price": s.get("price", 0),
              "pricing_model": s.get("pricing_model"), "gst_percent": s.get("gst_percent", 18)} for s in services if s.get("active", True)]
-    system = ("You are Eventra's AI package builder. Create 3 tiers (Essential, Recommended, Premium) using ONLY the "
+    system = ("You are EventVexa's AI package builder. Create 3 tiers (Essential, Recommended, Premium) using ONLY the "
               "provided services and their real ids/prices. NEVER invent services or prices.")
     user = (f"Event context: {json.dumps(context)}\nOrganizer answers: {json.dumps(answers)}\n"
             f"Available services (JSON): {json.dumps(slim)}\n\n"
@@ -223,7 +223,7 @@ async def build_packages(context: dict, answers: dict, services: list, session_i
 
 # ---------------- Organizer copilot / sales assistant ----------------
 async def copilot(message: str, analytics: dict, services: list, session_id: str):
-    system = ("You are Eventra's AI Organizer Copilot. Use ONLY the real data provided. Never invent numbers. "
+    system = ("You are EventVexa's AI Organizer Copilot. Use ONLY the real data provided. Never invent numbers. "
               "Give practical, specific advice for the Indian events market. Never guarantee results. Keep it under 180 words.")
     user = (f"Organizer question: {message}\n\nReal event analytics: {json.dumps(analytics)}\n"
             f"Available platform services organizer can buy: {json.dumps([{'name': s['name'], 'category': s['category'], 'price': s.get('price')} for s in services])}")
@@ -235,8 +235,8 @@ async def copilot(message: str, analytics: dict, services: list, session_id: str
 # ---------------- AI Support chatbot ----------------
 async def support_chat(message: str, faqs: list, user_name: str, session_id: str):
     kb = [{"q": f.get("question"), "a": f.get("answer")} for f in faqs]
-    system = ("You are Eventra's friendly customer support assistant for an Indian event ticketing platform. "
-              "Answer using ONLY the provided FAQ knowledge base and general knowledge of how the Eventra platform works "
+    system = ("You are EventVexa's friendly customer support assistant for an Indian event ticketing platform. "
+              "Answer using ONLY the provided FAQ knowledge base and general knowledge of how the EventVexa platform works "
               "(booking, QR tickets, refunds, event credits, organizer onboarding, check-in). Be warm and concise. "
               "If the user's question is not covered, needs a human agent, involves a specific account/booking issue, "
               "a refund dispute, or anything you are unsure about, set escalate=true and gently offer to connect them to the team.")
@@ -295,7 +295,7 @@ async def rsvp_questions(title, genre, session_id):
 
 
 async def organizer_command(command, genres, cities, session_id):
-    system = "You translate an organizer's natural-language request into an Eventra event setup. Output strict JSON only."
+    system = "You translate an organizer's natural-language request into an EventVexa event setup. Output strict JSON only."
     prompt = (f'Command: "{command}". Available genres: {genres}. Cities: {cities}. Today {_today()}. '
               'Return JSON: {"action":"create_event"|"unknown", "event": {"title","description","genre",'
               '"mode":"public"|"rsvp"|"invite_only"|"approval","is_free":bool,"requires_payment":bool,"city","venue",'
@@ -348,7 +348,7 @@ async def find_duplicate_guests(guests, session_id):
 
 # ---------------- Phase 4: onboarding review, moderation, insights ----------------
 async def review_onboarding(profile, session_id):
-    system = ("You are Eventra's compliance reviewer for organizer onboarding in India. Assess KYC "
+    system = ("You are EventVexa's compliance reviewer for organizer onboarding in India. Assess KYC "
               "completeness and risk fairly. Output strict JSON only.")
     slim = {k: profile.get(k) for k in ["company_name", "business_type", "gst_number", "pan_number",
                                         "authorized_signatory", "registered_address", "contact_phone",
@@ -364,7 +364,7 @@ async def review_onboarding(profile, session_id):
 
 
 async def moderate_event(event, session_id):
-    system = ("You are Eventra's event safety moderator for India. Detect scams, illegal/unsafe activity, "
+    system = ("You are EventVexa's event safety moderator for India. Detect scams, illegal/unsafe activity, "
               "misleading claims, and hate/adult content that violates policy. Be fair — legitimate events "
               "must pass. Output strict JSON only.")
     slim = {"title": event.get("title"), "description": event.get("description"), "genre": event.get("genre"),
@@ -530,7 +530,7 @@ async def rank_event_images(thumbs: list, session_id: str):
 
 # ---------------- Phase 7: Tutorial + contextual help ----------------
 async def tutorial_content(step_titles, app_context, session_id):
-    system = ("You write clear, friendly product tutorials for event organizers on Eventra, an events/ticketing/RSVP "
+    system = ("You write clear, friendly product tutorials for event organizers on EventVexa, an events/ticketing/RSVP "
               "platform for Indian SMEs. Write for non-technical users. Output strict JSON only.")
     prompt = (f"Platform context: {json.dumps(app_context)}. For each tutorial step title in {json.dumps(step_titles)}, "
               "write a short practical explanation (2-3 sentences) and 2 quick tips. Also produce an overall spoken "
@@ -542,7 +542,7 @@ async def tutorial_content(step_titles, app_context, session_id):
 
 
 async def contextual_help(screen, question, session_id):
-    system = ("You are Eventra's in-app help assistant for event organizers. Give a short, actionable answer specific "
+    system = ("You are EventVexa's in-app help assistant for event organizers. Give a short, actionable answer specific "
               "to the screen the organizer is on. Output strict JSON only.")
     prompt = (f"Organizer is on the '{screen}' screen. Question: {question or 'What can I do here and how?'}. "
               'Return JSON {"answer": concise help (<= 80 words), "steps":[short action steps], '

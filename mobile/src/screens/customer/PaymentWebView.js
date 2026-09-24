@@ -18,7 +18,7 @@ function checkoutHtml(order) {
     if(!window.Razorpay){ send({type:'error',description:'Razorpay failed to load'}); return; }
     var rzp=new Razorpay({
       key:order.key_id, amount:order.amount, currency:order.currency, order_id:order.order_id,
-      name:'Eventra', description:'Ticket booking', theme:{color:'#E63946'},
+      name:'EventVexa', description:'Ticket booking', theme:{color:'#E63946'},
       handler:function(r){ send({type:'success',payment_id:r.razorpay_payment_id,order_id:r.razorpay_order_id,signature:r.razorpay_signature}); },
       modal:{ confirm_close:true, ondismiss:function(){ send({type:'dismissed'}); } }
     });

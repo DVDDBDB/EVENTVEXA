@@ -41,7 +41,7 @@ export default function Support() {
       setForm({
         subject: `Service inquiry: ${service}`,
         category: params.get("inquiry_type") || "service_inquiry",
-        message: `Hi Eventra team,\n\nOrganizer: ${user?.name || ""} (${user?.email || ""})\n` +
+        message: `Hi EventVexa team,\n\nOrganizer: ${user?.name || ""} (${user?.email || ""})\n` +
                  (evt ? `Event: ${evt}\n` : "") + `Service: ${service}\n\nI'd like to know more about this service. Please get in touch.`,
       });
       setOpen(true);
@@ -56,7 +56,7 @@ export default function Support() {
   };
 
   const inquiryService = params.get("service");
-  const waText = encodeURIComponent(`Hi Eventra team, I'm ${user?.name || "an organizer"} (${audience})` +
+  const waText = encodeURIComponent(`Hi EventVexa team, I'm ${user?.name || "an organizer"} (${audience})` +
     (inquiryService ? ` — I'd like to inquire about the "${inquiryService}" service.` : " and I need help with "));
 
   if (loading) return <PageLoader />;
@@ -74,7 +74,7 @@ export default function Support() {
         <Channel icon={Phone} label="Call Helpline" value={contact?.phone} color="text-primary"
           href={contact?.phone ? `tel:${contact.phone.replace(/\s/g, "")}` : null} testid="channel-call" />
         <Channel icon={EnvelopeSimple} label="Email" value={contact?.email} color="text-navy"
-          href={contact?.email ? `mailto:${contact.email}?subject=${encodeURIComponent(`Eventra support — ${user?.name || audience}`)}&body=${encodeURIComponent(`Hi Eventra team,\n\nI'm ${user?.name || "a user"} (${audience}, ${user?.email || ""}). I need help with:\n\n`)}` : null}
+          href={contact?.email ? `mailto:${contact.email}?subject=${encodeURIComponent(`EventVexa support — ${user?.name || audience}`)}&body=${encodeURIComponent(`Hi EventVexa team,\n\nI'm ${user?.name || "a user"} (${audience}, ${user?.email || ""}). I need help with:\n\n`)}` : null}
           testid="channel-email" />
         <Channel icon={ChatCircleDots} label="Working hours" value={contact?.hours} color="text-amber-600" testid="channel-hours" />
       </div>

@@ -78,7 +78,7 @@ async def send_chat(body: SendBody, user=Depends(get_current_user)):
         res = await ai_service.support_chat(text, faqs, user.get("name"), conv["id"])
         reply = res.get("reply")
         if reply:
-            await _add(conv["id"], "ai", "Eventra Assistant", reply)
+            await _add(conv["id"], "ai", "EventVexa Assistant", reply)
         if res.get("escalate"):
             needs_human = True
             await db.chat_conversations.update_one({"id": conv["id"]}, {"$set": {"needs_human": True}})
@@ -91,7 +91,7 @@ async def escalate_chat(user=Depends(get_current_user)):
     if not conv:
         raise HTTPException(404, "No active chat.")
     await db.chat_conversations.update_one({"id": conv["id"]}, {"$set": {"needs_human": True, "updated_at": now_iso()}})
-    await _add(conv["id"], "ai", "Eventra Assistant",
+    await _add(conv["id"], "ai", "EventVexa Assistant",
                "I've flagged this chat for our support team. A team member will join shortly — you can keep typing here.")
     return {"message": "Our team has been notified.", "messages": await _messages(conv["id"])}
 

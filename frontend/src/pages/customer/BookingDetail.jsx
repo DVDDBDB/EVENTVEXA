@@ -29,7 +29,7 @@ export default function BookingDetail() {
       const url = URL.createObjectURL(res.data);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Eventra-Ticket-${(b.event_title || "event").replace(/\s+/g, "_")}.pdf`;
+      a.download = `EventVexa-Ticket-${(b.event_title || "event").replace(/\s+/g, "_")}.pdf`;
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
       toast.success("Ticket PDF downloaded.");
@@ -40,7 +40,7 @@ export default function BookingDetail() {
   const sendWhatsapp = () => {
     const first = (b.tickets || [])[0];
     const link = first ? `${window.location.origin}/t/${first.share_token}` : `${window.location.origin}/bookings/${id}`;
-    const url = b.whatsapp_link || `https://wa.me/?text=${encodeURIComponent(`My Eventra ticket for ${b.event_title} (${b.occurrence_label || ""}). View: ${link}`)}`;
+    const url = b.whatsapp_link || `https://wa.me/?text=${encodeURIComponent(`My EventVexa ticket for ${b.event_title} (${b.occurrence_label || ""}). View: ${link}`)}`;
     window.open(url, "_blank");
   };
 

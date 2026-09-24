@@ -99,7 +99,7 @@ DEFAULT_VIDEO = {
 async def _get_or_seed():
     doc = await db.tutorials.find_one({"key": "organizer"}, {"_id": 0})
     if not doc:
-        doc = {"key": "organizer", "title": "How to Use Eventra",
+        doc = {"key": "organizer", "title": "How to Use EventVexa",
                "subtitle": "Your complete organizer walkthrough — from sign-up to sold-out.",
                "steps": DEFAULT_STEPS, "video": DEFAULT_VIDEO, "updated_at": now_iso()}
         await db.tutorials.insert_one(dict(doc))
@@ -135,7 +135,7 @@ class AIGen(BaseModel):
 async def ai_generate(body: AIGen, user=Depends(admin_dep)):
     doc = await _get_or_seed()
     titles = [s.get("title") for s in doc.get("steps", [])]
-    return await ai_service.tutorial_content(titles, {"platform": "Eventra"}, f"tut_{user['id']}")
+    return await ai_service.tutorial_content(titles, {"platform": "EventVexa"}, f"tut_{user['id']}")
 
 
 def _clean_tts(text: str) -> str:

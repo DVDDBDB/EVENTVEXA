@@ -233,6 +233,14 @@ Bundled clean via `expo export`; backend parses + healthy.
 - **Tap-to-Open Alerts**: notifications are now tappable and deep-link by type — booking/refund → Bookings, reminder/waitlist → Tickets, approval → organizer Events (guarded navigate). Booking confirmation `notify()` now carries `meta {booking_id, event_id}`.
 - **APK/AAB**: EAS build cannot run inside Emergent (cloud + signing on Expo servers). `eas.json` already yields APK (`preview` profile) and AAB (`production`); added `mobile/BUILD.md` with the exact commands (`eas login` → `eas init` → `eas build -p android --profile preview|production`). `eas init` also sets `extra.eas.projectId` which activates real push tokens.
 
+## Phase 16 — Rebrand to EventVexa (Dark Indigo + Purple→Orange) (2026-06)
+Full rebrand across web, emails, and mobile. Logo asset (transparent-style PNG/JPEG) hosted on Emergent static; used in web header/login (`shared.jsx Logo`), mobile login (`LOGO_URL`), and email header (`EMAIL_LOGO_URL`).
+- **Theme**: web `index.css` `:root` + `.dark` retinted to Dark Indigo (`--background 245 44% 9%`, cards/borders indigo) with **purple** `--primary/--ring` (`262 83% 58%`); added `.brand-gradient` + `.text-brand-gradient` utilities; shadcn `Button` default variant now renders the **Purple→Orange gradient** (`#7C3AED→#C026D3→#F97316`). Mobile `theme.js` matched (indigo palette, `gradient` array), and the shared `Button` primary uses `expo-linear-gradient`.
+- **Text**: all `Eventra`→`EventVexa` (and user-visible `EVENTRA`→`EVENTVEXA` in the PDF header) across `frontend/src`, `mobile/src`, `backend/*.py`; QR payload prefixes `EVENTRA|...` intentionally left unchanged (internal, would break existing tickets/check-in). Backend `config.brand_name` updated in DB. `app.json name` → EventVexa; API title → "EventVexa API".
+- **Emails**: `EMAIL_FROM_NAME=EventVexa`, new `EMAIL_LOGO_URL`, template recolored (header `#16142E`, accents `#7C3AED`).
+- **Verified**: web login + landing screenshots (dark indigo, gradient CTAs, purple accents, logo, renamed copy); backend healthy ("EventVexa API"); mobile `expo export` bundles clean.
+- Note: the logo generator returned JPEG (no true transparency), so the logo shows on a small light chip over dark surfaces — reads as an intentional logo badge.
+
 ## MOCKED / SIMULATED (pre-Phase-4, historical)
 
 ## Testing
