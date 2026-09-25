@@ -249,6 +249,9 @@ Full rebrand across web, emails, and mobile. Logo asset (transparent-style PNG/J
 
 ## MOCKED / SIMULATED (pre-Phase-4, historical)
 
+## Changelog
+- 2026-06 (this session): New header logo — transparent PNG with WHITE 'EventVexa' wordmark + purple→orange gradient 'EV' icon (green-screen keyed). Wired into /eventvexa-logo.png (web) + mobile/assets. Admin dashboard restyled to indigo theme: GMV accent Stat card now uses brand-gradient/white text; pending-approvals warning banner now amber-500/10 tint (was light bg-amber-50). Verified via testing agent iteration_9.json (100% frontend).
+
 ## Testing
 - Backend: 100% pass (curl + testing agent).
 - Frontend: ~95% pass (testing agent) — login→discover→book→QR, organizer, admin flows verified. Fixed: dialog a11y, duplicate keys, session-persist on refresh.
