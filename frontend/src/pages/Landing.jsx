@@ -40,8 +40,8 @@ export default function Landing() {
       </header>
 
       <section className="relative overflow-hidden grain">
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-full lg:w-[64%] hidden md:block" data-testid="hero-image">
-          <img src="/hero-collage.png" alt="Live events" className="w-full h-full object-cover object-center" />
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-full lg:w-[64%] hidden md:block overflow-hidden" data-testid="hero-image">
+          <img src="/hero-collage.png" alt="Live events" className="ken-burns w-full h-full object-cover object-center" />
           <div className="absolute inset-0 bg-gradient-to-r from-background via-background/55 to-transparent" />
           <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-background/40" />
           <div className="absolute inset-y-0 right-0 w-24 bg-gradient-to-l from-background to-transparent" />
