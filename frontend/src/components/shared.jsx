@@ -1,7 +1,7 @@
 import React from "react";
 import { CircleNotch, Ticket, ImageBroken } from "@phosphor-icons/react";
 
-const EVENTVEXA_LOGO = "https://static.prod-images.emergentagent.com/jobs/e3165127-5388-40d7-9fc8-b89681764053/images/b36b78ceab3508e0c2bd03219204016c60856f78539f7ef075851ceb96295279.jpeg";
+const EVENTVEXA_LOGO = "/eventvexa-logo.png";
 
 export function Logo({ dark = false, className = "" }) {
   return (

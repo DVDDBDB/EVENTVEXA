@@ -25,7 +25,7 @@ export default function LoginScreen({ navigation }) {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.wrap} keyboardShouldPersistTaps="handled">
         <View style={styles.brand}>
-          <Image source={{ uri: LOGO_URL }} style={{ width: 190, height: 56 }} contentFit="contain" />
+          <Image source={require("../../../assets/eventvexa-logo.png")} style={{ width: 200, height: 60 }} contentFit="contain" />
         </View>
         <Overline>Welcome back</Overline>
         <H1 style={{ marginTop: 6, marginBottom: 20 }}>Book unforgettable{"\n"}experiences.</H1>
