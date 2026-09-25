@@ -40,16 +40,16 @@ export function EmptyState({ icon: Icon, title, subtitle, action, testid }) {
 }
 
 const STATUS_STYLES = {
-  approved: "bg-emerald-100 text-emerald-800", active: "bg-emerald-100 text-emerald-800",
-  published: "bg-emerald-100 text-emerald-800", verified: "bg-emerald-100 text-emerald-800",
-  paid: "bg-emerald-100 text-emerald-800", confirmed: "bg-emerald-100 text-emerald-800",
-  pending: "bg-amber-100 text-amber-800", admin_approval_pending: "bg-amber-100 text-amber-800",
-  agreement_pending: "bg-amber-100 text-amber-800", verification_pending: "bg-amber-100 text-amber-800",
-  pending_verification: "bg-amber-100 text-amber-800", draft: "bg-zinc-100 text-zinc-700",
-  incomplete: "bg-zinc-100 text-zinc-700", unpublished: "bg-zinc-100 text-zinc-700",
-  rejected: "bg-red-100 text-red-700", blocked: "bg-red-100 text-red-700", cancelled: "bg-red-100 text-red-700",
-  refunded: "bg-blue-100 text-blue-700", suspended: "bg-orange-100 text-orange-800",
-  correction_required: "bg-orange-100 text-orange-800",
+  approved: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25", active: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25",
+  published: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25", verified: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25",
+  paid: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25", confirmed: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25",
+  pending: "bg-amber-500/15 text-amber-300 border border-amber-500/25", admin_approval_pending: "bg-amber-500/15 text-amber-300 border border-amber-500/25",
+  agreement_pending: "bg-amber-500/15 text-amber-300 border border-amber-500/25", verification_pending: "bg-amber-500/15 text-amber-300 border border-amber-500/25",
+  pending_verification: "bg-amber-500/15 text-amber-300 border border-amber-500/25", draft: "bg-zinc-500/15 text-zinc-300 border border-zinc-500/25",
+  incomplete: "bg-zinc-500/15 text-zinc-300 border border-zinc-500/25", unpublished: "bg-zinc-500/15 text-zinc-300 border border-zinc-500/25",
+  rejected: "bg-red-500/15 text-red-300 border border-red-500/25", blocked: "bg-red-500/15 text-red-300 border border-red-500/25", cancelled: "bg-red-500/15 text-red-300 border border-red-500/25",
+  refunded: "bg-blue-500/15 text-blue-300 border border-blue-500/25", suspended: "bg-orange-500/15 text-orange-300 border border-orange-500/25",
+  correction_required: "bg-orange-500/15 text-orange-300 border border-orange-500/25",
 };
 
 export function StatusBadge({ status }) {
