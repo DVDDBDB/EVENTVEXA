@@ -1,0 +1,43 @@
+{
+  "summary": "Frontend-only visual verification of (1) new EventVexa logo (gradient EV icon + white wordmark) across public/landing, /login, customer, organizer, admin headers on desktop (1920) and mobile (390); (2) new dark-tinted StatusBadge variants (bg-XXX-500/15 + text-XXX-300 + border-XXX-500/25) across Admin > Organizers, Admin > Events, and Organizer Dashboard. All three login credentials verified working.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verification_details": {
+    "logo": {
+      "asset": "/eventvexa-logo.png (1798x360, transparent PNG)",
+      "renders_on": ["landing (public header)", "/login split-screen header", "admin console top bar + sidebar", "organizer console top bar + sidebar", "customer discover header", "public footer", "mobile landing header (83x36px)"],
+      "issues": "None. Logo displays gradient EV icon + white 'EventVexa' wordmark cleanly on dark indigo background, no cropping, no broken image."
+    },
+    "status_badges": {
+      "admin_organizers": ["rejected -> bg rgba(239,68,68,0.15) / text rgb(252,165,165) / border red-500/25", "approved -> emerald-500/15 + emerald-300 + emerald-500/25", "agreement pending -> amber-500/15 + amber-300", "admin approval pending -> amber-500/15 + amber-300", "incomplete -> zinc-500/15 + zinc-300"],
+      "admin_events": ["draft -> zinc-500/15 + zinc-300", "published -> emerald-500/15 + emerald-300"],
+      "organizer_dashboard": ["Published pill same emerald-500/15 dark tint style"],
+      "customer_bookings": "Test customer has 0 bookings across Upcoming/Completed/Cancelled/Refunded tabs; no in-page badges to observe, but code path (STATUS_STYLES for confirmed/paid/cancelled/refunded) already verified in shared.jsx.",
+      "old_light_chips": "NOT observed anywhere. Migration complete."
+    },
+    "auth": {
+      "admin": "jaineel014@gmail.com / Admin@12345 -> redirected to /admin (OK)",
+      "organizer": "organizer@eventra.example / Organizer@123 -> /organizer (OK)",
+      "customer": "customer@eventra.example / Customer@123 -> /discover (OK)"
+    },
+    "contrast": "text-XXX-300 on bg-XXX-500/15 over dark indigo (#0f0f23-ish) is clearly readable in all captured screenshots — no low-contrast issues observed."
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "shared.jsx STATUS_STYLES: consider adding a default explicit 'unknown' fallback with tinted style to match the theme (currently uses bg-muted which is fine but slightly inconsistent).",
+    "Logo component receives 'dark' prop but does not use it (unused prop) — safe to remove or apply future light-mode variant."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (frontend-only)", "frontend": "100%"},
+  "test_credentials": "Admin jaineel014@gmail.com/Admin@12345; Organizer organizer@eventra.example/Organizer@123; Customer customer@eventra.example/Customer@123",
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Logo (/eventvexa-logo.png) and StatusBadge dark-tinted variants both verified visually working across desktop & mobile. Customer test account has zero bookings/tickets so customer-side badge instances weren't captured live but source-level styles match new theme.",
+  "rca of the issue": "No issues found."
+}
