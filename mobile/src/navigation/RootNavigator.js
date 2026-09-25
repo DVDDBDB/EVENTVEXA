@@ -5,8 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useAuth } from "../context/AuthContext";
 import { colors } from "../theme";
-import { Loading } from "../components/ui";
-import { View } from "react-native";
+import SplashPulse from "../components/SplashPulse";
 
 import LoginScreen from "../screens/auth/LoginScreen";
 import RegisterScreen from "../screens/auth/RegisterScreen";
@@ -130,7 +129,7 @@ function AdminTabs() {
 
 export default function RootNavigator() {
   const { user, loading } = useAuth();
-  if (loading) return <View style={{ flex: 1, backgroundColor: colors.bg }}><Loading label="Loading EventVexa…" /></View>;
+  if (loading) return <SplashPulse label="Loading EventVexa…" />;
   if (!user) return <AuthStack />;
   if (user.role === "organizer") return <OrganizerTabs />;
   if (user.role === "admin") return <AdminTabs />;
