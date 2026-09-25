@@ -95,8 +95,8 @@ export function SectionHeader({ overline, title, action }) {
 
 export function Stat({ label, value, accent = false }) {
   return (
-    <div className={`p-5 rounded-lg border ${accent ? "bg-foreground text-background border-foreground" : "bg-card border-border"}`}>
-      <div className={`text-xs uppercase tracking-widest ${accent ? "text-background/60" : "text-muted-foreground"}`}>{label}</div>
+    <div className={`p-5 rounded-lg border ${accent ? "brand-gradient text-white border-transparent shadow-lg shadow-primary/20" : "bg-card border-border"}`}>
+      <div className={`text-xs uppercase tracking-widest ${accent ? "text-white/70" : "text-muted-foreground"}`}>{label}</div>
       <div className="font-heading text-2xl md:text-3xl font-semibold mt-1 tracking-tight">{value}</div>
     </div>
   );

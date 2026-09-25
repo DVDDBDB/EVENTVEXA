@@ -16,8 +16,8 @@ export default function AdminDashboard() {
       <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">Admin Console</h1>
 
       {d.pending_approvals > 0 && (
-        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 flex items-center justify-between">
-          <span className="inline-flex items-center gap-2 text-sm"><Clock className="text-amber-600" /> <b>{d.pending_approvals}</b> organizer(s) awaiting approval</span>
+        <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 flex items-center justify-between">
+          <span className="inline-flex items-center gap-2 text-sm text-amber-200"><Clock className="text-amber-400" /> <b className="text-amber-100">{d.pending_approvals}</b> organizer(s) awaiting approval</span>
           <Button asChild size="sm" className="rounded-full"><Link to="/admin/organizers">Review now</Link></Button>
         </div>
       )}
