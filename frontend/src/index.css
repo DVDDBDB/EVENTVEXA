@@ -74,10 +74,10 @@
     @apply text-xs uppercase tracking-[0.2em] text-muted-foreground font-medium;
   }
   .glass {
-    background: rgba(255,255,255,0.72);
+    background: rgba(30,27,58,0.72);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
-    border: 1px solid rgba(255,255,255,0.35);
+    border: 1px solid rgba(124,58,237,0.18);
   }
   .glass-dark {
     background: rgba(10,10,11,0.62);

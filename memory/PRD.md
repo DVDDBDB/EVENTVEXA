@@ -241,6 +241,12 @@ Full rebrand across web, emails, and mobile. Logo asset (transparent-style PNG/J
 - **Verified**: web login + landing screenshots (dark indigo, gradient CTAs, purple accents, logo, renamed copy); backend healthy ("EventVexa API"); mobile `expo export` bundles clean.
 - Note: the logo generator returned JPEG (no true transparency), so the logo shows on a small light chip over dark surfaces — reads as an intentional logo badge.
 
+### Phase 16b — Transparent logo + rebrand polish (2026-06)
+- User supplied a cleaner logo; flood-filled the outer white to true transparency (preserving the white "E" strokes) → `/app/frontend/public/eventvexa-logo.png` (web, served at site root) and `/app/mobile/assets/eventvexa-logo.png` (mobile local asset in LoginScreen). Web `Logo` now uses `/eventvexa-logo.png` — seamless on dark.
+- Mobile **app icon + splash**: generated indigo/EV-mark assets → `mobile/assets/icon.png`, `splash-icon.png`, `android-icon-foreground.png`; `app.json` splash/background colors set to `#16142E`.
+- Testing-agent (iteration_8, 80%) follow-ups fixed: `public/index.html` title+meta, `public/manifest.json` name/short_name/colors → EventVexa/#16142E; `.glass` utility retinted from white to indigo (fixes light admin top-bar); seeded admin user name `Eventra Admin`→`EventVexa Admin` in DB. Re-verified via admin screenshot + curl.
+- **Email preview** sent to jaineel014@gmail.com (send id 01a0d6f1…); `EMAIL_LOGO_URL` set to preview `/eventvexa-logo.png` (⚠️ update to live-domain path after Deploy for production emails).
+
 ## MOCKED / SIMULATED (pre-Phase-4, historical)
 
 ## Testing
