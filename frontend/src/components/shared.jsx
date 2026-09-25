@@ -6,7 +6,7 @@ const EVENTVEXA_LOGO = "/eventvexa-logo.png";
 export function Logo({ dark = false, className = "" }) {
   return (
     <div className={`flex items-center ${className}`}>
-      <img src={EVENTVEXA_LOGO} alt="EventVexa" className="h-9 w-auto" />
+      <img src={EVENTVEXA_LOGO} alt="EventVexa" className="h-12 w-auto" />
     </div>
   );
 }
@@ -95,9 +95,11 @@ export function SectionHeader({ overline, title, action }) {
 
 export function Stat({ label, value, accent = false }) {
   return (
-    <div className={`p-5 rounded-lg border ${accent ? "brand-gradient text-white border-transparent shadow-lg shadow-primary/20" : "bg-card border-border"}`}>
-      <div className={`text-xs uppercase tracking-widest ${accent ? "text-white/70" : "text-muted-foreground"}`}>{label}</div>
-      <div className="font-heading text-2xl md:text-3xl font-semibold mt-1 tracking-tight">{value}</div>
+    <div className={`relative p-5 rounded-lg border ${accent ? "brand-gradient text-white border-transparent shadow-lg shadow-primary/20 shimmer-card" : "bg-card border-border"}`}>
+      <div className="relative z-10">
+        <div className={`text-xs uppercase tracking-widest ${accent ? "text-white/70" : "text-muted-foreground"}`}>{label}</div>
+        <div className="font-heading text-2xl md:text-3xl font-semibold mt-1 tracking-tight">{value}</div>
+      </div>
     </div>
   );
 }

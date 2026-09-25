@@ -98,6 +98,17 @@
   .btn-press:active { transform: scale(0.97); }
   .hide-scrollbar::-webkit-scrollbar { display: none; }
   .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  .shimmer-card { position: relative; overflow: hidden; }
+  .shimmer-card::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.38) 50%, transparent 65%);
+    transform: translateX(-120%);
+    animation: shimmer-sweep 3s ease-in-out infinite;
+  }
+  @keyframes shimmer-sweep {
+    0% { transform: translateX(-120%); }
+    55%, 100% { transform: translateX(120%); }
+  }
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
