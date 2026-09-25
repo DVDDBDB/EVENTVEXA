@@ -3,10 +3,10 @@ import { CircleNotch, Ticket, ImageBroken } from "@phosphor-icons/react";
 
 const EVENTVEXA_LOGO = "/eventvexa-logo.png";
 
-export function Logo({ dark = false, className = "" }) {
+export function Logo({ dark = false, className = "", imgClassName = "h-12 w-auto" }) {
   return (
     <div className={`flex items-center ${className}`}>
-      <img src={EVENTVEXA_LOGO} alt="EventVexa" className="h-12 w-auto" />
+      <img src={EVENTVEXA_LOGO} alt="EventVexa" className={imgClassName} />
     </div>
   );
 }

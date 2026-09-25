@@ -31,8 +31,8 @@ export default function Landing() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="mx-auto max-w-7xl px-4 md:px-6 h-16 flex items-center justify-between">
-        <Logo />
+      <header className="relative z-20 mx-auto max-w-7xl px-4 md:px-6 h-20 flex items-center justify-between">
+        <Logo imgClassName="h-14 w-auto" />
         <div className="flex items-center gap-2">
           <Button asChild variant="ghost" data-testid="landing-login"><Link to="/login">Log in</Link></Button>
           <Button asChild className="rounded-full" data-testid="landing-signup"><Link to="/login?mode=register">Get started</Link></Button>
@@ -40,8 +40,14 @@ export default function Landing() {
       </header>
 
       <section className="relative overflow-hidden grain">
-        <div className="mx-auto max-w-7xl px-4 md:px-6 pt-14 pb-20 grid lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-6">
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-full lg:w-[64%] hidden md:block" data-testid="hero-image">
+          <img src="/hero-collage.png" alt="Live events" className="w-full h-full object-cover object-center" />
+          <div className="absolute inset-0 bg-gradient-to-r from-background via-background/55 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-background/40" />
+          <div className="absolute inset-y-0 right-0 w-24 bg-gradient-to-l from-background to-transparent" />
+        </div>
+        <div className="relative z-10 mx-auto max-w-7xl px-4 md:px-6 pt-16 pb-24 lg:pb-32 grid lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-7">
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
               <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold mb-5">
                 <Sparkle weight="fill" size={14} /> AI-first events platform
@@ -56,7 +62,7 @@ export default function Landing() {
                 <Button asChild size="lg" className="rounded-full h-12 px-7" data-testid="hero-explore">
                   <Link to="/login">Explore events <ArrowRight className="ml-2" /></Link>
                 </Button>
-                <Button asChild size="lg" variant="outline" className="rounded-full h-12 px-7 border-foreground/20" data-testid="hero-organizer">
+                <Button asChild size="lg" variant="outline" className="rounded-full h-12 px-7 border-foreground/20 bg-background/40 backdrop-blur" data-testid="hero-organizer">
                   <Link to="/become-organizer">Become an organizer</Link>
                 </Button>
               </div>
@@ -66,14 +72,6 @@ export default function Landing() {
                 ))}
               </div>
             </motion.div>
-          </div>
-          <div className="lg:col-span-6 grid grid-cols-2 gap-4">
-            {events.slice(0, 4).map((e, i) => (
-              <motion.div key={e.id} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 * i, duration: 0.5 }}
-                className={i % 3 === 0 ? "translate-y-4" : ""}>
-                <EventCard event={e} />
-              </motion.div>
-            ))}
           </div>
         </div>
       </section>
