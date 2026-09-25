@@ -108,7 +108,7 @@ export default function AdminContent() {
             <div className="space-y-3" data-testid="msg-reviews-list">
               {msgTpls.map((t) => {
                 const status = t.moderation?.status || (t.moderation?.approved ? "approved" : "rejected");
-                const cls = status === "approved" ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700";
+                const cls = status === "approved" ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25" : "bg-red-500/15 text-red-300 border border-red-500/25";
                 return (
                   <div key={t.tid} className="rounded-xl border border-border bg-card p-4" data-testid={`msg-review-${t.tid}`}>
                     <div className="flex items-center justify-between gap-2 flex-wrap mb-2">

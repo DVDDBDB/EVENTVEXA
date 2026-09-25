@@ -211,7 +211,7 @@ export default function AccessControl() {
                   {selectedCheckpoints().map((c) => {
                     const on = form.checkpoint_ids.includes(c.id);
                     return <button key={c.id} type="button" onClick={() => toggleCp(c.id)}
-                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${on ? "bg-emerald-100 text-emerald-800 border-emerald-300" : "bg-background text-muted-foreground border-border"}`}>{c.name}</button>;
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${on ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" : "bg-background text-muted-foreground border-border"}`}>{c.name}</button>;
                   })}
                 </div>
               </div>

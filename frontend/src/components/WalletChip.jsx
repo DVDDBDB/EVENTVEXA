@@ -25,7 +25,7 @@ export default function WalletChip() {
       onClick={() => navigate("/organizer/wallet")}
       data-testid="header-wallet-chip"
       title={low ? "Low wallet balance — tap to recharge" : "Services Wallet balance"}
-      className={`flex items-center gap-1.5 rounded-full h-9 px-3 text-sm font-semibold border transition-colors btn-press ${low ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100" : "border-border bg-card text-foreground hover:bg-muted"}`}>
+      className={`flex items-center gap-1.5 rounded-full h-9 px-3 text-sm font-semibold border transition-colors btn-press ${low ? "border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20" : "border-border bg-card text-foreground hover:bg-muted"}`}>
       {low ? <WarningCircle size={16} weight="fill" /> : <Wallet size={16} />}
       <span data-testid="header-wallet-balance">{money(bal)}</span>
       {low && <span className="hidden sm:inline text-[11px] font-medium">· Low, recharge</span>}

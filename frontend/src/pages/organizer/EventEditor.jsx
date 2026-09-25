@@ -353,7 +353,7 @@ export default function EventEditor() {
                           {ev.checkpoints.map((cp) => {
                             const on = (c.checkpoint_ids || []).includes(cp.id);
                             return <button key={cp.id} type="button" onClick={() => toggleCp(oi, ci, cp.id)} data-testid={`cp-toggle-${oi}-${ci}-${cp.id}`}
-                              className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${on ? "bg-emerald-100 text-emerald-800 border-emerald-300" : "bg-background text-muted-foreground border-border"}`}>{cp.name || "…"}</button>;
+                              className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${on ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" : "bg-background text-muted-foreground border-border"}`}>{cp.name || "…"}</button>;
                           })}
                         </div>
                       </div>

@@ -13,7 +13,7 @@ import api, { apiErr } from "../../lib/api";
 
 const STEPS = ["incomplete", "verification_pending", "agreement_pending", "admin_approval_pending", "approved"];
 const BIZ = ["Sole Proprietor", "Partnership", "Private Limited", "LLP", "Trust / NGO"];
-const REC_STYLES = { approve: "border-emerald-200 bg-emerald-50 text-emerald-800", review: "border-amber-200 bg-amber-50 text-amber-800", reject: "border-red-200 bg-red-50 text-red-800" };
+const REC_STYLES = { approve: "border-emerald-500/30 bg-emerald-500/10 text-emerald-200", review: "border-amber-500/30 bg-amber-500/10 text-amber-200", reject: "border-red-500/30 bg-red-500/10 text-red-200" };
 
 export default function Onboarding() {
   const [profile, setProfile] = useState(null);
@@ -88,8 +88,8 @@ export default function Onboarding() {
       </div>
 
       {approved && (
-        <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-5 flex items-start gap-3" data-testid="approved-banner">
-          <CheckCircle weight="fill" className="text-emerald-600 mt-0.5" size={22} />
+        <div className="mb-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-5 flex items-start gap-3" data-testid="approved-banner">
+          <CheckCircle weight="fill" className="text-emerald-400 mt-0.5" size={22} />
           <div>
             <div className="font-semibold">You're approved! 🎉</div>
             <p className="text-sm text-muted-foreground">You can now publish events and accept bookings.</p>
@@ -99,8 +99,8 @@ export default function Onboarding() {
       )}
 
       {profile.admin_note && ["rejected", "correction_required"].includes(profile.status) && (
-        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-2 text-sm">
-          <WarningCircle className="text-amber-600 mt-0.5" size={18} /> <span><b>Admin note:</b> {profile.admin_note}</span>
+        <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 flex items-start gap-2 text-sm">
+          <WarningCircle className="text-amber-400 mt-0.5" size={18} /> <span><b>Admin note:</b> {profile.admin_note}</span>
         </div>
       )}
 
@@ -116,7 +116,7 @@ export default function Onboarding() {
       {/* Mobile verification */}
       <Section icon={DeviceMobile} title="1. Verify mobile (+91)" done={mobileVerified}>
         {mobileVerified ? (
-          <p className="text-sm text-emerald-600 inline-flex items-center gap-1" data-testid="mobile-verified"><CheckCircle weight="fill" /> {profile.mobile} verified</p>
+          <p className="text-sm text-emerald-400 inline-flex items-center gap-1" data-testid="mobile-verified"><CheckCircle weight="fill" /> {profile.mobile} verified</p>
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">A verified Indian mobile number is required before you submit KYC.</p>
@@ -152,7 +152,7 @@ export default function Onboarding() {
           <Field label="Contact phone"><Input value={form.contact_phone || ""} onChange={set("contact_phone")} /></Field>
           <div className="sm:col-span-2"><Field label="Registered address"><Textarea value={form.registered_address || ""} onChange={set("registered_address")} rows={2} /></Field></div>
         </div>
-        {profile.gst_verified && <p className="text-xs text-emerald-600 mt-3 inline-flex items-center gap-1"><CheckCircle weight="fill" /> GST, PAN & business verified</p>}
+        {profile.gst_verified && <p className="text-xs text-emerald-400 mt-3 inline-flex items-center gap-1"><CheckCircle weight="fill" /> GST, PAN & business verified</p>}
         {!approved && (
           <div className="flex gap-2 mt-4">
             <Button variant="outline" onClick={saveKyc} className="rounded-full" data-testid="save-kyc">Save draft</Button>
@@ -176,7 +176,7 @@ export default function Onboarding() {
       {/* Agreement */}
       <Section icon={FileText} title="4. Organizer agreement" done={!!agreement?.signed}>
         {agreement?.signed ? (
-          <p className="text-sm text-emerald-600 inline-flex items-center gap-1"><CheckCircle weight="fill" /> Signed v{agreement.signed.version} by {agreement.signed.signatory} on {new Date(agreement.signed.signed_at).toLocaleDateString("en-IN")}</p>
+          <p className="text-sm text-emerald-400 inline-flex items-center gap-1"><CheckCircle weight="fill" /> Signed v{agreement.signed.version} by {agreement.signed.signatory} on {new Date(agreement.signed.signed_at).toLocaleDateString("en-IN")}</p>
         ) : (
           <>
             <div className="rounded-lg border border-border bg-muted/40 p-4 max-h-56 overflow-y-auto text-sm [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mt-1"
@@ -198,7 +198,7 @@ function Section({ icon: Icon, title, done, children }) {
   return (
     <div className="rounded-xl border border-border bg-card p-6 mb-5">
       <div className="flex items-center gap-2 mb-4">
-        <span className={`w-9 h-9 grid place-items-center rounded-lg ${done ? "bg-emerald-100 text-emerald-700" : "bg-muted text-muted-foreground"}`}>{done ? <CheckCircle weight="fill" size={18} /> : <Icon size={18} />}</span>
+        <span className={`w-9 h-9 grid place-items-center rounded-lg ${done ? "bg-emerald-500/15 text-emerald-300" : "bg-muted text-muted-foreground"}`}>{done ? <CheckCircle weight="fill" size={18} /> : <Icon size={18} />}</span>
         <h2 className="font-heading text-lg font-semibold">{title}</h2>
       </div>
       {children}

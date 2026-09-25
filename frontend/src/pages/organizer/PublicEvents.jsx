@@ -21,8 +21,8 @@ const FIELD_LABELS = { new_date: "New date", new_time: "New time", new_venue: "N
 
 function Metric({ label, value, accent }) {
   return (
-    <div className={`p-4 rounded-xl border ${accent ? "bg-foreground text-background border-foreground" : "bg-card border-border"}`}>
-      <div className={`text-xs uppercase tracking-widest ${accent ? "text-background/60" : "text-muted-foreground"}`}>{label}</div>
+    <div className={`p-4 rounded-xl border ${accent ? "brand-gradient text-white border-transparent shadow-lg shadow-primary/20" : "bg-card border-border"}`}>
+      <div className={`text-xs uppercase tracking-widest ${accent ? "text-white/70" : "text-muted-foreground"}`}>{label}</div>
       <div className="font-heading text-2xl font-semibold mt-1">{value ?? 0}</div>
     </div>
   );
@@ -193,8 +193,8 @@ function Attendees({ eid, selection, setSelection, onNotify }) {
                   <td className="p-3 font-medium">{r.name}</td>
                   <td className="p-3 text-muted-foreground text-xs">{r.mobile || "—"}<br />{r.email || ""}</td>
                   <td className="p-3">{r.category} <span className="text-muted-foreground">×{r.quantity}</span><div className="text-[11px] text-muted-foreground">{r.ticket_number}</div></td>
-                  <td className="p-3"><span className={`text-xs px-2 py-0.5 rounded-full capitalize ${r.payment_status === "paid" ? "bg-emerald-100 text-emerald-700" : r.payment_status === "pending" ? "bg-amber-100 text-amber-800" : "bg-muted"}`}>{r.payment_status}</span></td>
-                  <td className="p-3">{r.checked_in ? <span className="inline-flex items-center gap-1 text-emerald-700 text-xs font-semibold"><CheckCircle size={14} weight="fill" /> In</span> : <span className="text-xs text-muted-foreground">Pending</span>}</td>
+                  <td className="p-3"><span className={`text-xs px-2 py-0.5 rounded-full capitalize ${r.payment_status === "paid" ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25" : r.payment_status === "pending" ? "bg-amber-500/15 text-amber-300 border border-amber-500/25" : "bg-muted"}`}>{r.payment_status}</span></td>
+                  <td className="p-3">{r.checked_in ? <span className="inline-flex items-center gap-1 text-emerald-400 text-xs font-semibold"><CheckCircle size={14} weight="fill" /> In</span> : <span className="text-xs text-muted-foreground">Pending</span>}</td>
                   <td className="p-3 text-muted-foreground text-xs">{r.show}</td>
                   <td className="p-3 text-right whitespace-nowrap">
                     <button onClick={() => onNotify([r.ticket_id])} className="text-primary text-xs font-medium mr-3" data-testid={`pe-notify-${r.ticket_id}`}>Notify</button>
@@ -284,7 +284,7 @@ function Messages({ eid, selection, clearSelection }) {
         {templates.map((t) => (
           <button key={t.type} onClick={() => pick(t)} data-testid={`pe-tpl-${t.type}`}
             className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${sel === t.type ? "bg-foreground text-background" : "hover:bg-muted"}`}>
-            {t.label}{t.custom && <span className={`ml-1 text-[10px] ${sel === t.type ? "text-background/60" : "text-emerald-600"}`}>●</span>}
+            {t.label}{t.custom && <span className={`ml-1 text-[10px] ${sel === t.type ? "text-background/60" : "text-emerald-400"}`}>●</span>}
           </button>
         ))}
       </div>
@@ -293,7 +293,7 @@ function Messages({ eid, selection, clearSelection }) {
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between mb-2">
             <div className="font-semibold">{cur?.label}</div>
-            {cur?.moderation && <span className={`text-xs px-2 py-0.5 rounded-full ${cur.moderation.status === "approved" || cur.moderation.approved ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>{(cur.moderation.status || (cur.moderation.approved ? "approved" : "rejected"))}</span>}
+            {cur?.moderation && <span className={`text-xs px-2 py-0.5 rounded-full ${cur.moderation.status === "approved" || cur.moderation.approved ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25" : "bg-red-500/15 text-red-300 border border-red-500/25"}`}>{(cur.moderation.status || (cur.moderation.approved ? "approved" : "rejected"))}</span>}
           </div>
           <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} className="text-sm" data-testid="pe-tpl-body" />
           <div className="flex flex-wrap gap-1.5 mt-2">
@@ -395,9 +395,9 @@ function Analytics({ eid }) {
         <div className="rounded-xl border border-border bg-card p-5">
           <h3 className="font-heading font-semibold mb-3">Status</h3>
           <div className="flex flex-wrap gap-2 text-sm">
-            <span className="px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-700">Paid: {a.paid}</span>
-            <span className="px-3 py-1.5 rounded-full bg-amber-100 text-amber-800">Pending: {a.pending}</span>
-            <span className="px-3 py-1.5 rounded-full bg-red-100 text-red-700">Refunded: {a.refunded}</span>
+            <span className="px-3 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">Paid: {a.paid}</span>
+            <span className="px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">Pending: {a.pending}</span>
+            <span className="px-3 py-1.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/25">Refunded: {a.refunded}</span>
             <span className="px-3 py-1.5 rounded-full bg-muted">Not checked in: {a.not_checked_in}</span>
           </div>
         </div>

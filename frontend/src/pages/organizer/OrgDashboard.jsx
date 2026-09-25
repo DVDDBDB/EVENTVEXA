@@ -20,9 +20,9 @@ export default function OrgDashboard() {
       <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">{user?.name}</h1>
 
       {!approved && (
-        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-5 flex items-start justify-between gap-3 flex-wrap" data-testid="onboarding-banner">
+        <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 flex items-start justify-between gap-3 flex-wrap" data-testid="onboarding-banner">
           <div className="flex items-start gap-3">
-            <WarningCircle className="text-amber-600 mt-0.5" size={22} />
+            <WarningCircle className="text-amber-400 mt-0.5" size={22} />
             <div>
               <div className="font-semibold">Complete onboarding to publish events</div>
               <p className="text-sm text-muted-foreground">You can create and preview drafts now, but publishing needs admin approval. Current status: <StatusBadge status={data.profile_status} /></p>

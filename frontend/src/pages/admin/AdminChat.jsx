@@ -67,7 +67,7 @@ export default function AdminChat() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-sm truncate">{c.user_name || c.user_email}</span>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {c.needs_human && !c.has_admin && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">Needs human</span>}
+                      {c.needs_human && !c.has_admin && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">Needs human</span>}
                       {c.unread_admin > 0 && <span className="text-[10px] min-w-[18px] h-[18px] grid place-items-center px-1 rounded-full bg-primary text-primary-foreground">{c.unread_admin}</span>}
                       {c.status === "closed" && <CheckCircle size={14} className="text-muted-foreground" />}
                     </div>

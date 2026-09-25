@@ -9,8 +9,8 @@ import { toast } from "sonner";
 import api, { API, TOKEN_KEY, apiErr } from "../../lib/api";
 
 const PAYMENT_STYLES = {
-  paid: "bg-emerald-100 text-emerald-700", complimentary: "bg-blue-100 text-blue-700",
-  invited: "bg-amber-100 text-amber-700",
+  paid: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25", complimentary: "bg-blue-500/15 text-blue-300 border border-blue-500/25",
+  invited: "bg-amber-500/15 text-amber-300 border border-amber-500/25",
 };
 
 export default function Attendees() {
@@ -141,7 +141,7 @@ export default function Attendees() {
                   <td className="p-3">{r.category}</td>
                   <td className="p-3"><span className={`text-xs px-2 py-0.5 rounded-full capitalize ${PAYMENT_STYLES[r.payment] || "bg-muted"}`}>{r.payment}</span></td>
                   <td className="p-3 capitalize text-muted-foreground">{(r.rsvp || "—").replace(/_/g, " ")}</td>
-                  <td className="p-3">{r.checked_in ? <span className="inline-flex items-center gap-1 text-emerald-700 text-xs font-semibold"><CheckCircle size={14} weight="fill" /> In</span> : <span className="text-xs text-muted-foreground">Pending</span>}</td>
+                  <td className="p-3">{r.checked_in ? <span className="inline-flex items-center gap-1 text-emerald-400 text-xs font-semibold"><CheckCircle size={14} weight="fill" /> In</span> : <span className="text-xs text-muted-foreground">Pending</span>}</td>
                   <td className="p-3 text-muted-foreground truncate max-w-[180px]">{r.event}</td>
                 </tr>
               ))}

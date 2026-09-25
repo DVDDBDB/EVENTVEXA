@@ -188,8 +188,8 @@ export default function Guests() {
                 </div>
               )}
               {dupes && dupes.duplicates?.length > 0 && (
-                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 mb-4" data-testid="ai-dupes-panel">
-                  <h3 className="font-heading font-semibold text-amber-800">Possible duplicates</h3>
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 mb-4" data-testid="ai-dupes-panel">
+                  <h3 className="font-heading font-semibold text-amber-200">Possible duplicates</h3>
                   {dupes.duplicates.map((d, i) => <div key={i} className="text-sm mt-1">{(d.names || d.ids).join(" ↔ ")} <span className="text-muted-foreground">— {d.reason}</span></div>)}
                 </div>
               )}
@@ -219,7 +219,7 @@ export default function Guests() {
                     return (
                       <div key={g.id} className="flex items-center justify-between gap-2 p-3 rounded-xl border border-border bg-card" data-testid={`guest-${g.id}`}>
                         <div className="min-w-0">
-                          <div className="font-medium text-sm truncate">{g.name} {g.ticket_issued && <Ticket size={13} className="inline text-emerald-600" title="Pass issued" />}</div>
+                          <div className="font-medium text-sm truncate">{g.name} {g.ticket_issued && <Ticket size={13} className="inline text-emerald-400" title="Pass issued" />}</div>
                           <div className="text-xs text-muted-foreground truncate">{g.email || g.mobile || "no contact"}</div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -228,7 +228,7 @@ export default function Guests() {
                             <>
                               <button onClick={() => resendTicket(g.id)} className="text-primary" title="Send / resend pass" data-testid={`resend-ticket-${g.id}`}><PaperPlaneTilt size={15} /></button>
                               <button onClick={() => downloadTicket(g)} className="text-navy" title="Download / print pass" data-testid={`download-ticket-${g.id}`}><DownloadSimple size={15} /></button>
-                              <button onClick={() => shareTicketWa(g)} className="text-emerald-600" title="Share on WhatsApp" data-testid={`share-ticket-${g.id}`}><WhatsappLogo size={15} /></button>
+                              <button onClick={() => shareTicketWa(g)} className="text-emerald-400" title="Share on WhatsApp" data-testid={`share-ticket-${g.id}`}><WhatsappLogo size={15} /></button>
                             </>
                           ) : (
                             <>
@@ -275,8 +275,8 @@ export default function Guests() {
                             <Button size="sm" variant="outline" className="rounded-full h-8 text-destructive border-destructive/30" onClick={() => decide(a.id, "reject")} data-testid={`reject-${a.id}`}><XCircle size={14} className="mr-1" /> Reject</Button>
                           </>
                         )}
-                        {a.status === "approved" && <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><Clock size={13} /> Awaiting payment</span>}
-                        {a.status === "paid" && <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><Ticket size={13} /> Paid · ticket issued</span>}
+                        {a.status === "approved" && <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-400"><Clock size={13} /> Awaiting payment</span>}
+                        {a.status === "paid" && <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400"><Ticket size={13} /> Paid · ticket issued</span>}
                         {a.status === "rejected" && <StatusBadge status="rejected" />}
                       </div>
                     </div>
@@ -407,8 +407,8 @@ export default function Guests() {
 
 function Metric({ label, value, accent }) {
   return (
-    <div className={`p-4 rounded-xl border ${accent ? "bg-foreground text-background border-foreground" : "bg-card border-border"}`}>
-      <div className={`text-xs uppercase tracking-widest ${accent ? "text-background/60" : "text-muted-foreground"}`}>{label}</div>
+    <div className={`p-4 rounded-xl border ${accent ? "brand-gradient text-white border-transparent shadow-lg shadow-primary/20" : "bg-card border-border"}`}>
+      <div className={`text-xs uppercase tracking-widest ${accent ? "text-white/70" : "text-muted-foreground"}`}>{label}</div>
       <div className="font-heading text-2xl font-semibold mt-1">{value ?? 0}</div>
     </div>
   );

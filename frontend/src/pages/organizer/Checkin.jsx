@@ -115,7 +115,7 @@ export default function Checkin() {
         <p className="text-xs text-muted-foreground mt-2">Access rules and duplicate scans are enforced per checkpoint.</p>
 
         {result && (
-          <div className={`mt-5 rounded-lg p-4 flex items-start gap-3 ${result.ok ? "bg-emerald-50 border border-emerald-200" : "bg-red-50 border border-red-200"}`} data-testid="checkin-result">
+          <div className={`mt-5 rounded-lg p-4 flex items-start gap-3 ${result.ok ? "bg-emerald-500/10 border border-emerald-500/30" : "bg-red-500/10 border border-red-500/30"}`} data-testid="checkin-result">
             {result.ok ? <CheckCircle weight="fill" className="text-emerald-600 mt-0.5" size={22} /> : <XCircle weight="fill" className="text-red-600 mt-0.5" size={22} />}
             <div>
               <div className="font-semibold">{result.message}</div>

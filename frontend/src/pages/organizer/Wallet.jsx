@@ -44,7 +44,7 @@ export default function Wallet() {
         key: order.key_id, amount: order.amount, currency: order.currency, order_id: order.order_id,
         name: "EventVexa · Services Wallet", description: `Add ${money(amt)} to wallet`,
         prefill: { name: user?.name || "", email: user?.email || "", contact: user?.mobile || "" },
-        theme: { color: "#E63946" },
+        theme: { color: "#7C3AED" },
         handler: async (r) => {
           try { const { data: res } = await api.post("/organizer/wallet/recharge/verify", {
             razorpay_order_id: r.razorpay_order_id, razorpay_payment_id: r.razorpay_payment_id, razorpay_signature: r.razorpay_signature });
@@ -93,10 +93,10 @@ export default function Wallet() {
 
         <TabsContent value="overview" className="space-y-6">
           <div className="grid md:grid-cols-2 gap-5">
-            <div className="rounded-xl border border-border bg-foreground text-background p-6" data-testid="wallet-balance-card">
-              <div className="flex items-center gap-2 text-background/70 text-sm"><WalletIcon size={18} weight="fill" /> Current balance</div>
+            <div className="rounded-xl border border-transparent brand-gradient text-white p-6 shadow-lg shadow-primary/20" data-testid="wallet-balance-card">
+              <div className="flex items-center gap-2 text-white/70 text-sm"><WalletIcon size={18} weight="fill" /> Current balance</div>
               <div className="font-heading text-4xl font-bold tracking-tight mt-2" data-testid="wallet-balance">{money(data.balance, sym)}</div>
-              <div className="flex gap-4 mt-3 text-xs text-background/60">
+              <div className="flex gap-4 mt-3 text-xs text-white/60">
                 <span>Spent {money(analytics.total_spent, sym)}</span><span>Added {money(analytics.total_added, sym)}</span>
               </div>
             </div>
@@ -183,7 +183,7 @@ export default function Wallet() {
               {data.transactions.map((t) => (
                 <div key={t.id} className="flex items-center justify-between p-3.5" data-testid={`txn-${t.id}`}>
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className={`w-8 h-8 grid place-items-center rounded-full ${t.amount >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600"}`}>
+                    <span className={`w-8 h-8 grid place-items-center rounded-full ${t.amount >= 0 ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}`}>
                       {t.amount >= 0 ? <ArrowDown size={15} /> : <ArrowUp size={15} />}</span>
                     <div className="min-w-0">
                       <div className="text-sm font-medium truncate">{t.reason}</div>
@@ -191,7 +191,7 @@ export default function Wallet() {
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className={`font-semibold ${t.amount >= 0 ? "text-emerald-700" : "text-foreground"}`}>{t.amount >= 0 ? "+" : ""}{money(t.amount, sym)}</div>
+                    <div className={`font-semibold ${t.amount >= 0 ? "text-emerald-400" : "text-foreground"}`}>{t.amount >= 0 ? "+" : ""}{money(t.amount, sym)}</div>
                     <div className="text-xs text-muted-foreground">Bal {money(t.balance_after, sym)}</div>
                   </div>
                 </div>

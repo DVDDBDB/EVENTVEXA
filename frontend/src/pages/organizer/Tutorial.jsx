@@ -35,15 +35,15 @@ export default function Tutorial() {
   return (
     <div className="max-w-6xl" data-testid="tutorial-page">
       {/* Hero */}
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-foreground text-background mb-8">
-        <div className="absolute inset-0 opacity-25" style={{ backgroundImage: `url(${video.poster || step.image})`, backgroundSize: "cover", backgroundPosition: "center" }} />
+      <div className="relative overflow-hidden rounded-2xl border border-transparent brand-gradient text-white shadow-lg shadow-primary/20 mb-8">
+        <div className="absolute inset-0 opacity-20" style={{ backgroundImage: `url(${video.poster || step.image})`, backgroundSize: "cover", backgroundPosition: "center" }} />
         <div className="relative p-8 md:p-10 max-w-2xl">
-          <div className="inline-flex items-center gap-2 text-xs uppercase tracking-widest text-background/70 mb-3"><GraduationCap size={16} weight="fill" /> Organizer Guide</div>
+          <div className="inline-flex items-center gap-2 text-xs uppercase tracking-widest text-white/70 mb-3"><GraduationCap size={16} weight="fill" /> Organizer Guide</div>
           <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight">{doc.title || "How to Use the Platform"}</h1>
-          <p className="text-background/70 mt-3 text-sm md:text-base">{doc.subtitle}</p>
+          <p className="text-white/80 mt-3 text-sm md:text-base">{doc.subtitle}</p>
           <div className="flex flex-wrap gap-2 mt-5">
-            <a href="#tutorial-video"><Button className="rounded-full bg-primary text-primary-foreground" data-testid="watch-video-btn"><PlayCircle size={18} weight="fill" className="mr-1.5" /> Watch tutorial video</Button></a>
-            <Button variant="outline" onClick={openHelp} className="rounded-full bg-transparent border-background/30 text-background hover:bg-background/10" data-testid="tutorial-help-btn"><ChatCircleDots size={16} className="mr-1.5" /> Ask support</Button>
+            <a href="#tutorial-video"><Button className="rounded-full bg-white text-[#7C3AED] hover:bg-white/90" data-testid="watch-video-btn"><PlayCircle size={18} weight="fill" className="mr-1.5" /> Watch tutorial video</Button></a>
+            <Button variant="outline" onClick={openHelp} className="rounded-full bg-transparent border-white/40 text-white hover:bg-white/10" data-testid="tutorial-help-btn"><ChatCircleDots size={16} className="mr-1.5" /> Ask support</Button>
           </div>
         </div>
       </div>
