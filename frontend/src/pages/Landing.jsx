@@ -83,11 +83,12 @@ export default function Landing() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
             {events.slice(0, 8).map((e) => <EventCard key={e.id} event={e} />)}
           </div>
-          <div className="mt-10 rounded-2xl bg-foreground text-background p-8 md:p-12 grain relative overflow-hidden">
+          <div className="mt-10 rounded-2xl brand-gradient text-white p-8 md:p-12 grain relative overflow-hidden shadow-xl shadow-primary/20">
+            <div className="absolute -right-16 -top-16 w-64 h-64 rounded-full bg-white/10 blur-2xl" />
             <div className="relative z-[2] max-w-xl">
               <h3 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight">Ready to sell out your next event?</h3>
-              <p className="text-background/70 mt-3">Onboard in minutes, publish with AI, and let the Organizer Copilot grow your sales.</p>
-              <Button asChild size="lg" className="mt-6 rounded-full h-12 px-7" data-testid="cta-organizer">
+              <p className="text-white/80 mt-3">Onboard in minutes, publish with AI, and let the Organizer Copilot grow your sales.</p>
+              <Button asChild size="lg" className="mt-6 rounded-full h-12 px-7 bg-white text-[#7C3AED] shadow hover:bg-white/90" data-testid="cta-organizer">
                 <Link to="/become-organizer">Start organizing <ArrowRight className="ml-2" /></Link>
               </Button>
             </div>
