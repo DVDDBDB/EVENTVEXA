@@ -1,0 +1,28 @@
+{
+  "summary": "CORS verification for EventVexa backend. Backend CORS config in /app/backend/server.py is correct (regex '.*' branch active with CORS_ORIGINS='*') and, when tested directly on localhost:8001, correctly echoes any Origin including https://ticker-phone-app.preview.emergentagent.com with allow-credentials:true. Preflights via the public URL for https://eventvexa.com, https://www.eventvexa.com, and arbitrary origins (e.g. https://random-site.example.com) work correctly. However, for ANY Origin ending in .preview.emergentagent.com (including the user-requested ticker-phone-app.preview.emergentagent.com AND arbitrary other-app.preview.emergentagent.com), the Kubernetes ingress/edge proxy REWRITES the Access-Control-Allow-Origin header to a hardcoded value 'https://oauth-integration-11.cluster-8.preview.emergentcf.cloud' before returning it to the browser. This override happens at the platform edge layer, NOT in FastAPI. Auth regression PASS: organizer login returns a valid JWT.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "OPTIONS /api/auth/login (via public URL)", "issue": "Edge/ingress proxy overrides Access-Control-Allow-Origin to 'https://oauth-integration-11.cluster-8.preview.emergentcf.cloud' whenever the request Origin is a *.preview.emergentagent.com host. Backend itself correctly echoes the origin (verified on localhost:8001). Result: browsers on https://ticker-phone-app.preview.emergentagent.com will REJECT the response as a CORS failure. This is an infrastructure/platform issue, not a code bug in server.py.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [],
+  "action_items": [
+    "The hardcoded _ALWAYS_ALLOW list in server.py is functionally correct but INEFFECTIVE for the requested ticker-phone-app.preview.emergentagent.com origin because a platform-level edge proxy overrides the CORS header for all *.preview.emergentagent.com origins. Escalate to Emergent platform/infra: the ingress is rewriting Access-Control-Allow-Origin to https://oauth-integration-11.cluster-8.preview.emergentcf.cloud for any Origin matching *.preview.emergentagent.com.",
+    "As a workaround, if the user's frontend can be served from a non-*.preview.emergentagent.com domain (e.g. eventvexa.com), CORS works correctly today.",
+    "No code change needed in backend/server.py — CORS config verified correct at application layer."
+  ],
+  "critical_code_review_comments": [
+    "server.py CORS block (lines 43-60) is correctly implemented: regex '.*' when CORS_ORIGINS='*' (echoes origin with allow_credentials=True), and merges _ALWAYS_ALLOW baseline when a restrictive list is provided.",
+    "Because the regex branch already echoes every Origin, the _ALWAYS_ALLOW list is effectively a no-op in this environment (CORS_ORIGINS='*'). It will only take effect if CORS_ORIGINS is later set to a restrictive comma list."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "75% (3/4 CORS scenarios pass at edge; app-layer 100%)", "frontend": "n/a"},
+  "test_credentials": "organizer@eventra.example / Organizer@123 (login returns valid JWT)",
+  "seed_data_creation": "none",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Confirmed via localhost:8001 direct hit that FastAPI CORS correctly echoes ticker-phone-app.preview.emergentagent.com. Via public URL, edge proxy rewrites CORS header for *.preview.emergentagent.com origins to https://oauth-integration-11.cluster-8.preview.emergentcf.cloud. Not fixable in application code.",
+  "rca of the issue": "RCA: FastAPI CORSMiddleware with allow_origin_regex='.*' correctly returns Access-Control-Allow-Origin: <echoed Origin> and Access-Control-Allow-Credentials: true (verified on localhost:8001). But the platform's Kubernetes ingress / Cloudflare edge sits in front of the app and, for requests whose Origin header matches *.preview.emergentagent.com, it replaces the app-produced ACAO header with a fixed value 'https://oauth-integration-11.cluster-8.preview.emergentcf.cloud'. Reproduction: `curl -X OPTIONS https://oauth-integration-11.preview.emergentagent.com/api/auth/login -H 'Origin: https://ticker-phone-app.preview.emergentagent.com' -H 'Access-Control-Request-Method: POST' -i` → ACAO shows oauth-integration-11.cluster-8.preview.emergentcf.cloud (wrong). Same curl to http://localhost:8001 → ACAO correctly echoes ticker-phone-app.preview.emergentagent.com. Mitigation: platform-side ingress config change required; no viable app-code fix."
+}
