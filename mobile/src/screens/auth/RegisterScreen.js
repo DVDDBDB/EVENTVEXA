@@ -15,8 +15,8 @@ export default function RegisterScreen({ navigation }) {
   const submit = async () => {
     setErr(""); setBusy(true);
     try {
-      await register({ ...form, email: form.email.trim() });
-      navigation.navigate("Otp", { email: form.email.trim() });
+      const data = await register({ ...form, email: form.email.trim() });
+      navigation.navigate("Otp", { email: form.email.trim(), devOtp: data?.dev_otp });
     } catch (e) { setErr(apiErr(e)); }
     finally { setBusy(false); }
   };

@@ -17,7 +17,14 @@ export default function LoginScreen({ navigation }) {
   const submit = async () => {
     setErr(""); setBusy(true);
     try { await login(email.trim(), password); }
-    catch (e) { setErr(apiErr(e)); }
+    catch (e) {
+      const d = e?.response?.data?.detail;
+      if (d && typeof d === "object" && d.reason === "unverified") {
+        navigation.navigate("Otp", { email: d.email || email.trim(), devOtp: d.dev_otp, info: "Please verify your email. A code was sent." });
+        return;
+      }
+      setErr(apiErr(e));
+    }
     finally { setBusy(false); }
   };
 

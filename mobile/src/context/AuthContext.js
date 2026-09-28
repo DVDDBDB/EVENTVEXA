@@ -61,6 +61,10 @@ export function AuthProvider({ children }) {
     const { data } = await api.post("/auth/verify-email-otp", { email, otp });
     return applyAuth(data);
   };
+  const resendOtp = async (email) => {
+    const { data } = await api.post("/auth/resend-otp", { email, purpose: "email_verify" });
+    return data;
+  };
   const msg91Verify = async (access_token) => {
     const { data } = await api.post("/auth/msg91/verify", { access_token });
     return applyAuth(data);
@@ -76,7 +80,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, setUser, loading, login, register, verifyOtp, msg91Verify, googleIdToken, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, setUser, loading, login, register, verifyOtp, resendOtp, msg91Verify, googleIdToken, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );
