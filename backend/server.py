@@ -40,13 +40,14 @@ for mod in (routes_auth, routes_catalog, routes_profile, routes_booking,
 
 app.include_router(api_router)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+_cors_env = os.environ.get('CORS_ORIGINS', '*').strip()
+_cors_kwargs = dict(allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+if _cors_env == '*' or not _cors_env:
+    # Echo back any Origin so credentialed CORS works for every domain (incl. https://eventvexa.com).
+    _cors_kwargs["allow_origin_regex"] = ".*"
+else:
+    _cors_kwargs["allow_origins"] = [o.strip() for o in _cors_env.split(',') if o.strip()]
+app.add_middleware(CORSMiddleware, **_cors_kwargs)
 
 
 @app.on_event("startup")

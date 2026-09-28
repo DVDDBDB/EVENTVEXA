@@ -49,8 +49,9 @@ class LoginBody(BaseModel):
 
 
 class GoogleBody(BaseModel):
-    code: str
-    redirect_uri: str
+    code: Optional[str] = None
+    redirect_uri: Optional[str] = None
+    id_token: Optional[str] = None
     role: Optional[str] = None
 
 
@@ -144,7 +145,12 @@ async def register(body: RegisterBody):
         await db.users.update_one({"id": uid}, {"$set": doc})
     else:
         await db.users.insert_one(doc)
-    code = await _issue_otp(email, "email_verify", "email", doc["name"], email=email)
+    # Create the OTP record first; delivering the email must never fail registration.
+    code = await _issue_otp(email, "email_verify", "email", doc["name"], email=email, send=False)
+    try:
+        await send_otp_email(email, doc["name"], code, "email verify")
+    except Exception:
+        logger.error("Registration OTP email delivery failed for %s (account still created)", email)
     return {"user_id": uid, "email": email, "role": body.role, "message": "OTP sent to your email.", "dev_otp": code}
 
 
@@ -245,25 +251,49 @@ def _decode_id_token(token: str) -> dict:
 
 @router.post("/auth/google")
 async def google_auth(body: GoogleBody):
-    # Direct Google OAuth 2.0 (Authorization Code flow) using our own credentials.
+    # Supports BOTH web (OAuth authorization code) and mobile/native (Google id_token) sign-in.
     # REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
     client_id = os.environ.get("GOOGLE_CLIENT_ID")
-    client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
-    if not client_id or not client_secret:
+    if not client_id:
         raise HTTPException(503, "Google sign-in is not configured. Please contact the administrator.")
-    try:
-        async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.post(GOOGLE_TOKEN_URL, data={
-                "code": body.code, "client_id": client_id, "client_secret": client_secret,
-                "redirect_uri": body.redirect_uri, "grant_type": "authorization_code"})
-        r.raise_for_status()
-        tok = r.json()
-    except Exception:
-        logger.error("Google token exchange failed")
-        raise HTTPException(401, "Google sign-in failed. Please try again.")
-    claims = _decode_id_token(tok.get("id_token") or "")
-    if not claims or claims.get("aud") != client_id or "accounts.google.com" not in str(claims.get("iss", "")):
-        raise HTTPException(401, "Google sign-in verification failed. Please try again.")
+    claims = {}
+    if body.id_token:
+        # Mobile/native path: verify the Google ID token via Google's tokeninfo endpoint.
+        allowed = {client_id}
+        for k in ("GOOGLE_ANDROID_CLIENT_ID", "GOOGLE_IOS_CLIENT_ID"):
+            v = os.environ.get(k)
+            if v:
+                allowed.add(v)
+        try:
+            async with httpx.AsyncClient(timeout=15) as c:
+                r = await c.get(GOOGLE_TOKENINFO_URL, params={"id_token": body.id_token})
+            r.raise_for_status()
+            claims = r.json()
+        except Exception:
+            logger.error("Google id_token verification failed")
+            raise HTTPException(401, "Google sign-in failed. Please try again.")
+        if claims.get("aud") not in allowed or "accounts.google.com" not in str(claims.get("iss", "")):
+            raise HTTPException(401, "Google sign-in verification failed. Please try again.")
+    else:
+        # Web path: exchange the authorization code using our own credentials.
+        client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
+        if not client_secret:
+            raise HTTPException(503, "Google sign-in is not configured. Please contact the administrator.")
+        if not body.code or not body.redirect_uri:
+            raise HTTPException(400, "Missing Google authorization code.")
+        try:
+            async with httpx.AsyncClient(timeout=20) as c:
+                r = await c.post(GOOGLE_TOKEN_URL, data={
+                    "code": body.code, "client_id": client_id, "client_secret": client_secret,
+                    "redirect_uri": body.redirect_uri, "grant_type": "authorization_code"})
+            r.raise_for_status()
+            tok = r.json()
+        except Exception:
+            logger.error("Google token exchange failed")
+            raise HTTPException(401, "Google sign-in failed. Please try again.")
+        claims = _decode_id_token(tok.get("id_token") or "")
+        if not claims or claims.get("aud") != client_id or "accounts.google.com" not in str(claims.get("iss", "")):
+            raise HTTPException(401, "Google sign-in verification failed. Please try again.")
     data = {"email": claims.get("email"), "name": claims.get("name"), "picture": claims.get("picture")}
     email = (data.get("email") or "").lower().strip()
     if not email:
