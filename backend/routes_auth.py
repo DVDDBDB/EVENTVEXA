@@ -300,6 +300,10 @@ async def google_auth(body: GoogleBody):
         except Exception:
             pass
     fresh = await db.users.find_one({"email": email})
+    # Existing accounts keep their stored role — never downgrade an organizer to customer.
+    if fresh["role"] == "organizer" and not await db.organizer_profiles.find_one({"user_id": fresh["id"]}):
+        await db.organizer_profiles.insert_one({"id": gen_id(), "user_id": fresh["id"],
+                                                "status": "incomplete", "created_at": now_iso(), "updated_at": now_iso()})
     await audit_log(fresh["id"], "auth.google_login", "user", fresh["id"])
     token = create_token(fresh["id"], fresh["role"], email)
     return {"token": token, "user": _public_user(fresh)}
@@ -369,6 +373,10 @@ async def google_id_token_login(body: GoogleIdTokenBody):
         except Exception:
             pass
     fresh = await db.users.find_one({"email": email})
+    # Existing accounts keep their stored role — never downgrade an organizer to customer.
+    if fresh["role"] == "organizer" and not await db.organizer_profiles.find_one({"user_id": fresh["id"]}):
+        await db.organizer_profiles.insert_one({"id": gen_id(), "user_id": fresh["id"],
+                                                "status": "incomplete", "created_at": now_iso(), "updated_at": now_iso()})
     await audit_log(fresh["id"], "auth.google_login_mobile", "user", fresh["id"])
     token = create_token(fresh["id"], fresh["role"], email)
     return {"token": token, "user": _public_user(fresh)}

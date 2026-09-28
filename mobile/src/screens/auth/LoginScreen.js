@@ -50,7 +50,7 @@ export default function LoginScreen({ navigation }) {
           <View style={styles.line} /><Text style={styles.or}>OR</Text><View style={styles.line} />
         </View>
 
-        <GoogleButton role="customer" />
+        <GoogleButton role={null} />
         <Button testID="login-mobile" title="Continue with Mobile OTP" variant="outline" icon="phone-portrait-outline" onPress={() => navigation.navigate("MobileOtp")} style={{ marginTop: 12 }} />
 
         <TouchableOpacity testID="go-register" onPress={() => navigation.navigate("Register")} style={{ marginTop: 22, alignItems: "center" }}>
