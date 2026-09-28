@@ -40,13 +40,23 @@ for mod in (routes_auth, routes_catalog, routes_profile, routes_booking,
 
 app.include_router(api_router)
 
+# Origins that are ALWAYS allowed, regardless of the CORS_ORIGINS secret.
+_ALWAYS_ALLOW = [
+    "https://eventvexa.com",
+    "https://www.eventvexa.com",
+    "https://ticker-phone-app.preview.emergentagent.com",
+]
 _cors_env = os.environ.get('CORS_ORIGINS', '*').strip()
 _cors_kwargs = dict(allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 if _cors_env == '*' or not _cors_env:
     # Echo back any Origin so credentialed CORS works for every domain (incl. https://eventvexa.com).
     _cors_kwargs["allow_origin_regex"] = ".*"
 else:
-    _cors_kwargs["allow_origins"] = [o.strip() for o in _cors_env.split(',') if o.strip()]
+    _origins = [o.strip() for o in _cors_env.split(',') if o.strip()]
+    for _o in _ALWAYS_ALLOW:
+        if _o not in _origins:
+            _origins.append(_o)
+    _cors_kwargs["allow_origins"] = _origins
 app.add_middleware(CORSMiddleware, **_cors_kwargs)
 
 
