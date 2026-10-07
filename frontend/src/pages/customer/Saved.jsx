@@ -5,6 +5,8 @@ import EventCard from "../../components/EventCard";
 import { PageLoader, EmptyState } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import api from "../../lib/api";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
+import { RefreshBar } from "../../components/RefreshBar";
 
 export default function Saved() {
   const [tab, setTab] = useState("liked");
@@ -12,16 +14,16 @@ export default function Saved() {
   const [wishlist, setWishlist] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    Promise.all([api.get("/me/likes"), api.get("/me/wishlist")])
-      .then(([l, w]) => { setLiked(l.data.events || []); setWishlist(w.data.events || []); })
-      .finally(() => setLoading(false));
-  }, []);
+  const load = () => Promise.all([api.get("/me/likes"), api.get("/me/wishlist")])
+    .then(([l, w]) => { setLiked(l.data.events || []); setWishlist(w.data.events || []); })
+    .finally(() => setLoading(false));
+  const { refreshing, lastUpdated, refresh } = useAutoRefresh(load, []);
 
   const list = tab === "liked" ? liked : wishlist;
 
   return (
     <div className="mx-auto max-w-6xl px-4 md:px-6 py-8">
+      <RefreshBar refreshing={refreshing} lastUpdated={lastUpdated} onRefresh={refresh} />
       <div className="overline mb-1">Your collection</div>
       <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">Saved Events</h1>
 

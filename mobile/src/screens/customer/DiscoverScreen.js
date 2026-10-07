@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import api from "../../api/client";
 import EventCard from "../../components/EventCard";
 import { Chip, Loading, Empty, Overline } from "../../components/ui";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { colors, spacing, font, radius } from "../../theme";
 
 export default function DiscoverScreen({ navigation }) {
@@ -13,7 +14,6 @@ export default function DiscoverScreen({ navigation }) {
   const [city, setCity] = useState("all");
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -27,9 +27,10 @@ export default function DiscoverScreen({ navigation }) {
       setEvents(ev.data.events || []);
       if (!cities.length) setCities(ci.data || []);
     } catch {}
-    finally { setLoading(false); setRefreshing(false); }
+    finally { setLoading(false); }
   }, [city, q, cities.length]);
 
+  const { refreshing, onRefresh } = useAutoRefresh(load);
   useEffect(() => { load(); }, [city]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -67,7 +68,7 @@ export default function DiscoverScreen({ navigation }) {
           data={events}
           keyExtractor={(e) => e.id}
           contentContainerStyle={{ padding: spacing(4), paddingBottom: spacing(10) }}
-          onRefresh={() => { setRefreshing(true); load(); }}
+          onRefresh={onRefresh}
           refreshing={refreshing}
           ListEmptyComponent={<Empty testID="no-events" icon="calendar-outline" title="No events found" subtitle="Try a different city or search." />}
           renderItem={({ item }) => (

@@ -4,17 +4,17 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import api from "../../api/client";
 import { Loading, Empty, Badge, Overline } from "../../components/ui";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { colors, spacing, font, radius } from "../../theme";
 
 export default function OrgEventsScreen({ navigation }) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => {
-    api.get("/organizer/events").then((r) => setEvents(r.data.events || [])).catch(() => {}).finally(() => { setLoading(false); setRefreshing(false); });
+    return api.get("/organizer/events").then((r) => setEvents(r.data.events || [])).catch(() => {}).finally(() => setLoading(false));
   }, []);
-  useEffect(() => { const un = navigation.addListener("focus", load); return un; }, [navigation, load]);
+  const { refreshing, onRefresh } = useAutoRefresh(load);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
@@ -34,7 +34,7 @@ export default function OrgEventsScreen({ navigation }) {
           keyExtractor={(e) => e.id}
           contentContainerStyle={{ padding: spacing(4), paddingBottom: spacing(10) }}
           refreshing={refreshing}
-          onRefresh={() => { setRefreshing(true); load(); }}
+          onRefresh={onRefresh}
           ListEmptyComponent={<Empty testID="no-org-events" icon="calendar-outline" title="No events yet" subtitle="Tap New to create your first event." />}
           renderItem={({ item }) => (
             <TouchableOpacity activeOpacity={0.85} style={styles.card} testID={`org-event-${item.id}`} onPress={() => navigation.navigate("OrgEventEditor", { eventId: item.id })}>

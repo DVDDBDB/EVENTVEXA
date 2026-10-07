@@ -7,6 +7,8 @@ import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
 import { toast } from "sonner";
 import api, { money } from "../../lib/api";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
+import { RefreshBar } from "../../components/RefreshBar";
 
 const TABS = [["upcoming", "Upcoming"], ["completed", "Completed"], ["cancelled", "Cancelled"], ["refunded", "Refunded"]];
 
@@ -25,9 +27,8 @@ export default function MyBookings() {
   const [tab, setTab] = useState("upcoming");
   const [active, setActive] = useState(null);
 
-  useEffect(() => {
-    api.get("/bookings").then((r) => setBookings(r.data.bookings)).finally(() => setLoading(false));
-  }, []);
+  const load = () => api.get("/bookings").then((r) => setBookings(r.data.bookings)).finally(() => setLoading(false));
+  const { refreshing, lastUpdated, refresh } = useAutoRefresh(load, []);
 
   useEffect(() => {
     if (view === "tickets" && !ticketsLoaded) {
@@ -45,6 +46,7 @@ export default function MyBookings() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 md:px-6 py-8">
+      <RefreshBar refreshing={refreshing} lastUpdated={lastUpdated} onRefresh={refresh} />
       <div className="overline mb-1">Your activity</div>
       <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">My Bookings</h1>
 

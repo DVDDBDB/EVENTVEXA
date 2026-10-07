@@ -5,17 +5,21 @@ import { PageLoader, Stat, StatusBadge } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import api, { money } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
+import { RefreshBar } from "../../components/RefreshBar";
 
 export default function OrgDashboard() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
-  useEffect(() => { api.get("/organizer/dashboard").then((r) => setData(r.data)); }, []);
+  const load = () => api.get("/organizer/dashboard").then((r) => setData(r.data));
+  const { refreshing, lastUpdated, refresh } = useAutoRefresh(load, []);
   if (!data) return <PageLoader />;
   const a = data.analytics;
   const approved = data.profile_status === "approved";
 
   return (
     <div>
+      <RefreshBar refreshing={refreshing} lastUpdated={lastUpdated} onRefresh={refresh} />
       <div className="overline mb-1">Welcome back</div>
       <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">{user?.name}</h1>
 

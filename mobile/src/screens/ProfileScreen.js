@@ -3,15 +3,17 @@ import { View, Text, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "../context/AuthContext";
 import { Screen, Button, Card, Badge, Overline } from "../components/ui";
+import { useAutoRefresh } from "../hooks/useAutoRefresh";
 import { colors, spacing, font } from "../theme";
 
 export default function ProfileScreen() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
+  const { refreshing, onRefresh } = useAutoRefresh(refreshUser);
   if (!user) return null;
   const initials = (user.name || user.email || "?").trim().slice(0, 1).toUpperCase();
 
   return (
-    <Screen scroll>
+    <Screen scroll refreshing={refreshing} onRefresh={onRefresh}>
       <Overline>Account</Overline>
       <View style={styles.head}>
         <View style={styles.avatar}><Text style={styles.avatarTxt}>{initials}</Text></View>

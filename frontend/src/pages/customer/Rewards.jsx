@@ -2,17 +2,21 @@ import React, { useEffect, useState } from "react";
 import { Gift, TrendUp, ArrowDown, Clock } from "@phosphor-icons/react";
 import { PageLoader, Stat, EmptyState } from "../../components/shared";
 import api, { money } from "../../lib/api";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
+import { RefreshBar } from "../../components/RefreshBar";
 
 export default function Rewards() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  useEffect(() => { api.get("/rewards").then((r) => setData(r.data)).finally(() => setLoading(false)); }, []);
+  const load = () => api.get("/rewards").then((r) => setData(r.data)).finally(() => setLoading(false));
+  const { refreshing, lastUpdated, refresh } = useAutoRefresh(load, []);
   if (loading) return <PageLoader />;
 
   const worth = money((data.balance || 0) * (data.point_value || 1));
 
   return (
     <div className="mx-auto max-w-4xl px-4 md:px-6 py-8">
+      <RefreshBar refreshing={refreshing} lastUpdated={lastUpdated} onRefresh={refresh} />
       <div className="overline mb-1">Loyalty</div>
       <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">Event Credits</h1>
 

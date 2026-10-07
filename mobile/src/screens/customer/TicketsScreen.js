@@ -4,17 +4,17 @@ import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import api from "../../api/client";
 import { Loading, Empty, Badge, Overline } from "../../components/ui";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { colors, spacing, font, radius } from "../../theme";
 
 export default function TicketsScreen({ navigation }) {
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => {
-    api.get("/tickets").then((r) => setTickets(r.data.tickets || [])).catch(() => {}).finally(() => { setLoading(false); setRefreshing(false); });
+    return api.get("/tickets").then((r) => setTickets(r.data.tickets || [])).catch(() => {}).finally(() => setLoading(false));
   }, []);
-  useEffect(() => { const un = navigation.addListener("focus", load); return un; }, [navigation, load]);
+  const { refreshing, onRefresh } = useAutoRefresh(load);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
@@ -28,7 +28,7 @@ export default function TicketsScreen({ navigation }) {
           keyExtractor={(t) => t.id}
           contentContainerStyle={{ padding: spacing(4), paddingBottom: spacing(10) }}
           refreshing={refreshing}
-          onRefresh={() => { setRefreshing(true); load(); }}
+          onRefresh={onRefresh}
           ListEmptyComponent={<Empty testID="no-tickets" icon="ticket-outline" title="No tickets yet" subtitle="Book an event and your QR passes appear here." />}
           renderItem={({ item }) => (
             <TouchableOpacity testID={`ticket-${item.id}`} activeOpacity={0.85} style={styles.card} onPress={() => navigation.navigate("TicketDetail", { id: item.id })}>

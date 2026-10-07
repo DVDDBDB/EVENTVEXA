@@ -6,6 +6,8 @@ import { Button } from "../../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
 import { toast } from "sonner";
 import api, { money, apiErr } from "../../lib/api";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
+import { RefreshBar } from "../../components/RefreshBar";
 
 const MOD_STYLES = {
   approved: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25", flagged: "bg-amber-500/15 text-amber-300 border border-amber-500/25",
@@ -18,7 +20,7 @@ export default function MyEvents() {
   const navigate = useNavigate();
 
   const load = () => api.get("/organizer/events").then((r) => setEvents(r.data.events)).finally(() => setLoading(false));
-  useEffect(() => { load(); }, []);
+  const { refreshing, lastUpdated, refresh } = useAutoRefresh(load, []);
 
   const act = async (id, action) => {
     try {
@@ -40,6 +42,7 @@ export default function MyEvents() {
 
   return (
     <div>
+      <RefreshBar refreshing={refreshing} lastUpdated={lastUpdated} onRefresh={refresh} />
       <div className="flex items-center justify-between mb-6">
         <div><div className="overline mb-1">Manage</div><h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight">My Events</h1></div>
         <div className="flex gap-2">

@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import api from "../../api/client";
 import { Screen, Loading, Button, Badge, Chip, money } from "../../components/ui";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { colors, spacing, font, radius } from "../../theme";
 
 function catPrice(c) { return c.price || 0; }
@@ -15,13 +16,12 @@ export default function EventDetailScreen({ route, navigation }) {
   const [qty, setQty] = useState({}); // category_id -> qty
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    api.get(`/events/${id}`).then((r) => {
-      setEv(r.data);
-      const occs = r.data.occurrences || [];
-      if (occs.length) setOccId(occs[0].id);
-    }).finally(() => setLoading(false));
-  }, [id]);
+  const load = () => api.get(`/events/${id}`).then((r) => {
+    setEv(r.data);
+    const occs = r.data.occurrences || [];
+    setOccId((prev) => prev || occs[0]?.id || null);
+  }).catch(() => {}).finally(() => setLoading(false));
+  const { refreshing, onRefresh } = useAutoRefresh(load);
 
   if (loading) return <Screen><Loading /></Screen>;
   if (!ev) return <Screen><Text style={{ color: colors.text }}>Event not found.</Text></Screen>;
@@ -40,7 +40,7 @@ export default function EventDetailScreen({ route, navigation }) {
   };
 
   return (
-    <Screen scroll style={{ padding: 0 }}>
+    <Screen scroll style={{ padding: 0 }} refreshing={refreshing} onRefresh={onRefresh}>
       <View style={{ position: "relative" }}>
         {img ? <Image source={{ uri: img }} style={styles.hero} contentFit="cover" /> : <View style={[styles.hero, { alignItems: "center", justifyContent: "center" }]}><Ionicons name="image-outline" size={40} color={colors.faint} /></View>}
         <TouchableOpacity style={styles.back} onPress={() => navigation.goBack()}>

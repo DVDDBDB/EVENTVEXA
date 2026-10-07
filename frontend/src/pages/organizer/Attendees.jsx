@@ -7,6 +7,8 @@ import { Textarea } from "../../components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { toast } from "sonner";
 import api, { API, TOKEN_KEY, apiErr } from "../../lib/api";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
+import { RefreshBar } from "../../components/RefreshBar";
 
 const PAYMENT_STYLES = {
   paid: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25", complimentary: "bg-blue-500/15 text-blue-300 border border-blue-500/25",
@@ -35,7 +37,7 @@ export default function Attendees() {
       setRows(r.data.attendees); setStats(r.data.stats); setEvents(r.data.events);
     }).catch((e) => toast.error(apiErr(e))).finally(() => setLoading(false));
   }, [params]);
-  useEffect(() => { load(); }, [load]);
+  const { refreshing, lastUpdated, refresh } = useAutoRefresh(load, [load]);
 
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
 
@@ -65,6 +67,7 @@ export default function Attendees() {
 
   return (
     <div>
+      <RefreshBar refreshing={refreshing} lastUpdated={lastUpdated} onRefresh={refresh} />
       <div className="overline mb-1">Manage</div>
       <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">Attendees</h1>
 

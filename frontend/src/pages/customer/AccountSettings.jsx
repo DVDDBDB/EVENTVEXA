@@ -9,6 +9,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { toast } from "sonner";
 import api, { apiErr } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
+import { RefreshBar } from "../../components/RefreshBar";
 
 export default function AccountSettings() {
   const { user, refreshUser } = useAuth();
@@ -16,11 +18,11 @@ export default function AccountSettings() {
   const [security, setSecurity] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  const load = () => {
-    api.get("/account/profile").then((r) => setProfile(r.data));
-    api.get("/account/security").then((r) => setSecurity(r.data));
-  };
-  useEffect(() => { load(); }, []);
+  const load = () => Promise.all([
+    api.get("/account/profile").then((r) => setProfile(r.data)),
+    api.get("/account/security").then((r) => setSecurity(r.data)),
+  ]);
+  const { refreshing, lastUpdated, refresh } = useAutoRefresh(load, []);
 
   const saveProfile = async () => {
     setSaving(true);
@@ -37,6 +39,7 @@ export default function AccountSettings() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 md:px-6 py-8">
+      <RefreshBar refreshing={refreshing} lastUpdated={lastUpdated} onRefresh={refresh} />
       <div className="overline mb-1">Account</div>
       <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-6">Settings</h1>
       <Tabs defaultValue="profile">

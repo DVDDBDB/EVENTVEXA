@@ -3,6 +3,7 @@ import { View, Text, FlatList, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import api from "../../api/client";
 import { Loading, Empty, Badge, Chip, Overline, money } from "../../components/ui";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { colors, spacing, font, radius } from "../../theme";
 
 const GROUPS = ["upcoming", "completed", "cancelled", "refunded"];
@@ -14,9 +15,9 @@ export default function BookingsScreen() {
 
   const load = useCallback(() => {
     setLoading(true);
-    api.get("/bookings").then((r) => setBookings(r.data.bookings || [])).catch(() => {}).finally(() => setLoading(false));
+    return api.get("/bookings").then((r) => setBookings(r.data.bookings || [])).catch(() => {}).finally(() => setLoading(false));
   }, []);
-  useEffect(() => { load(); }, [load]);
+  const { refreshing, onRefresh } = useAutoRefresh(load);
 
   const filtered = bookings.filter((b) => b.group === group);
 
@@ -33,6 +34,8 @@ export default function BookingsScreen() {
           data={filtered}
           keyExtractor={(b) => b.id}
           contentContainerStyle={{ padding: spacing(4), paddingBottom: spacing(10) }}
+          refreshing={refreshing}
+          onRefresh={onRefresh}
           ListEmptyComponent={<Empty testID="no-bookings" icon="receipt-outline" title={`No ${group} bookings`} />}
           renderItem={({ item }) => (
             <View style={styles.card} testID={`booking-${item.id}`}>

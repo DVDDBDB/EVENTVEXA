@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import api from "../../api/client";
 import { Screen, Loading, StatCard, Badge, Overline, money } from "../../components/ui";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { colors, font } from "../../theme";
 
 function humanize(k) { return k.replace(/_/g, " "); }
@@ -9,12 +10,11 @@ function humanize(k) { return k.replace(/_/g, " "); }
 export default function OrgDashboardScreen() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => {
-    api.get("/organizer/dashboard").then((r) => setData(r.data)).catch(() => {}).finally(() => { setLoading(false); setRefreshing(false); });
+    return api.get("/organizer/dashboard").then((r) => setData(r.data)).catch(() => {}).finally(() => setLoading(false));
   }, []);
-  useEffect(() => { load(); }, [load]);
+  const { refreshing, onRefresh } = useAutoRefresh(load);
 
   if (loading) return <Screen><Loading /></Screen>;
   const a = data?.analytics || {};
@@ -22,7 +22,7 @@ export default function OrgDashboardScreen() {
   const stats = Object.entries(a).filter(([, v]) => typeof v === "number");
 
   return (
-    <Screen scroll refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }}>
+    <Screen scroll refreshing={refreshing} onRefresh={onRefresh}>
       <Overline>Organizer</Overline>
       <Text style={styles.title}>Dashboard</Text>
       <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>

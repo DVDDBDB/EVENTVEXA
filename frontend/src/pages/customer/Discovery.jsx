@@ -9,6 +9,8 @@ import { Input } from "../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import api, { money } from "../../lib/api";
 import { useConfig } from "../../lib/useConfig";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
+import { RefreshBar } from "../../components/RefreshBar";
 
 const SHORTCUTS = [
   { label: "Today", type: "date", value: "today" },
@@ -52,10 +54,8 @@ export default function Discovery() {
     if (g) setGenre(g);
   }, [sp]);
 
-  useEffect(() => {
-    setLoading(true);
-    api.get(`/events/discovery?city=${encodeURIComponent(city)}`).then((r) => setData(r.data)).finally(() => setLoading(false));
-  }, [city]);
+  const loadDiscovery = () => api.get(`/events/discovery?city=${encodeURIComponent(city)}`).then((r) => setData(r.data)).finally(() => setLoading(false));
+  const { refreshing, lastUpdated, refresh } = useAutoRefresh(loadDiscovery, [city]);
 
   const filtering = q || genre !== "all" || dateFilter;
 
@@ -80,6 +80,7 @@ export default function Discovery() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 md:px-6 py-6">
+      <RefreshBar refreshing={refreshing} lastUpdated={lastUpdated} onRefresh={refresh} />
       {/* AI + search bar */}
       <div className="flex flex-col md:flex-row gap-3 mb-6">
         <div className="relative flex-1">

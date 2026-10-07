@@ -13,6 +13,8 @@ import { toast } from "sonner";
 import api, { money, apiErr } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { useSocial } from "../../context/SocialContext";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
+import { RefreshBar } from "../../components/RefreshBar";
 
 function loadRazorpay() {
   return new Promise((resolve, reject) => {
@@ -159,14 +161,12 @@ export default function EventDetail() {
 
   useEffect(() => { api.get("/payments/config").then((r) => setRzpCfg(r.data)).catch(() => {}); }, []);
 
-  useEffect(() => {
-    setLoading(true);
-    api.get(`/events/${id}`).then((r) => {
-      setEvent(r.data);
-      const occs = r.data.occurrences || [];
-      setSelOcc(occs[0]?.id || null);
-    }).catch((e) => { setEvent(null); setLoadErr(apiErr(e)); }).finally(() => setLoading(false));
-  }, [id]);
+  const loadEvent = () => api.get(`/events/${id}`).then((r) => {
+    setEvent(r.data);
+    const occs = r.data.occurrences || [];
+    setSelOcc((prev) => (prev && occs.some((o) => o.id === prev) ? prev : (occs[0]?.id || null)));
+  }).catch((e) => { setEvent(null); setLoadErr(apiErr(e)); }).finally(() => setLoading(false));
+  const { refreshing, lastUpdated, refresh } = useAutoRefresh(loadEvent, [id]);
 
   useEffect(() => {
     if (!inviteToken) return;
@@ -295,6 +295,7 @@ export default function EventDetail() {
 
   return (
     <div>
+      <RefreshBar refreshing={refreshing} lastUpdated={lastUpdated} onRefresh={refresh} />
       <div className="relative">
         <div className="h-[38vh] md:h-[46vh] max-h-[80vh] relative overflow-hidden">
           <img src={mediaUrl(event.banner)} alt={event.title} className="w-full h-full object-cover" />
