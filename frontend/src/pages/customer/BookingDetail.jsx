@@ -106,7 +106,7 @@ export default function BookingDetail() {
             <Button variant="outline" onClick={() => window.print()} className="rounded-full"><DownloadSimple className="mr-1.5" /> Print / Save</Button>
           </div>
           <div className="text-sm space-y-1.5">
-            {b.line_items.map((li, i) => (
+            {(b.line_items || []).map((li, i) => (
               <div key={i} className="flex justify-between"><span className="text-muted-foreground">{li.name} × {li.qty}</span><span>{money(li.line_total)}</span></div>
             ))}
             {b.discount > 0 && <div className="flex justify-between text-emerald-700"><span>Discount</span><span>− {money(b.discount)}</span></div>}
