@@ -1,0 +1,28 @@
+{
+  "summary": "Validated event visibility updates across backend and customer web UI. Ran /app/backend/tests/verify_event_visibility.py end-to-end (PASS) covering public listing/discovery hiding, direct detail customer_status for cancelled/ended, quote/payments-order/booking rejections (409 cancelled, 410 ended), booking history + detail labels (Event Cancelled / Event Completed) persisted, and organizer visibility unfiltered. Verified web UI /events/<id> for cancelled and ended using Playwright route interception at desktop 1920 and mobile 390: unavailable states render (Event Cancelled / Event ended), no booking/payment buttons render, and no page-level horizontal overflow on desktop/mobile for both EventDetail and /discover. Mobile (Expo) runtime cannot be exercised in this ARM64 container; source review of /app/mobile/src/screens/customer/EventDetailScreen.js and BookingsScreen.js shows parity (customer_status gating + event_status_label rendering).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "tests_performed": [
+    "python /app/backend/tests/verify_event_visibility.py => PASS",
+    "GET /api/events/evt_fake_cancelled intercepted -> EventDetail renders 'Event Cancelled' panel, 0 Book buttons, desktop scrollWidth==clientWidth==1920 (no overflow).",
+    "GET /api/events/evt_fake_ended intercepted -> EventDetail renders 'Event ended' panel, 0 Book buttons.",
+    "Mobile viewport 390x844 on cancelled detail: scrollWidth==clientWidth==390 (no overflow).",
+    "Live /discover at 1920: scrollWidth==clientWidth==1920 (no overflow).",
+    "Reviewed /app/mobile/src/screens/customer/EventDetailScreen.js and BookingsScreen.js source: gating on customer_status + event_status_label present (contract parity)."
+  ],
+  "test_report_links": ["/app/backend/tests/verify_event_visibility.py"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "EventDetail.jsx correctly disables purchase CTAs when customer_status != 'active' OR occurrence availability != 'active'; both gates checked at buy, pay, and continue handlers.",
+    "BookingDetail/MyBookings use event_status_label driven labels, decoupled from live event status so historical bookings keep context after event deletion/cancel - good.",
+    "Mobile parity validated via source only; main agent should spot-check native build when environment allows."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (verify_event_visibility.py PASS)", "frontend": "100% (web UI unavailable states + no horizontal overflow)"},
+  "test_credentials": "customer@eventra.example / Customer@123, organizer@eventra.example / Organizer@123 - both valid",
+  "seed_data_creation": "Fixture script inserts 3 events + 2 bookings and deletes them in finally block; non-destructive. Web UI used Playwright route interception (no DB writes).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Visibility behavior is confirmed by the dedicated verify_event_visibility.py (self-cleaning). For UI, use Playwright route interception on /api/events/<id> to simulate customer_status=cancelled/ended since real cancelled/ended fixtures auto-hide from listing.",
+  "rca of the issue": "N/A - verification task, no bugs found."
+}
