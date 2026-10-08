@@ -1,0 +1,25 @@
+{
+  "summary": "Verified removal of dev_otp from all password-related auth responses. 9/9 new backend tests passed + existing regression test passed. Frontend reset flow at desktop (1920) and mobile (390) shows no Demo OTP panel.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_password_otp_no_dev.py",
+    "/app/test_reports/pytest/password_no_dev_otp.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "forgot-password & reset-password responses are correctly generic (no dev_otp, identical for registered/unregistered).",
+    "resend-otp with purpose=password_reset returns generic message without dev_otp (both when account exists and when it does not).",
+    "reset-password invalid OTP returns HTTP 400 with generic FastAPI detail 'Invalid or expired reset code.' - no leakage.",
+    "Non-password OTP flows (register/email_verify, mobile) still return dev_otp as expected contract.",
+    "AuthPage.jsx:249 Demo OTP panel is correctly gated to modes ['otp','mobile-otp'] only - reset mode never shows it; doForgot explicitly clears devOtp before switching to reset mode."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "customer@eventra.example / Customer@123 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "None; disposable TEST_* emails used for unregistered checks.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Password-reset dev_otp hardening is fully validated. New regression test lives at /app/backend/tests/test_password_otp_no_dev.py and should be included in future runs. Login route is /login (not /auth).",
+  "rca of the issue": "N/A - verification task; no bugs found."
+}
