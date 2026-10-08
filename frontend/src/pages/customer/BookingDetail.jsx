@@ -59,10 +59,19 @@ export default function BookingDetail() {
             <span className="inline-flex items-center gap-1.5"><MapPin size={15} /> {b.venue}, {b.city}</span>
           </div>
         </div>
-        <StatusBadge status={b.status} />
+        <div className="flex flex-col items-end gap-2">
+          {b.event_status_label && <StatusBadge status={b.event_lifecycle_status === "completed" ? "completed" : "cancelled"} />}
+          <StatusBadge status={b.status} />
+        </div>
       </div>
 
-      {b.status === "confirmed" && (
+      {b.event_status_label && (
+        <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200" data-testid="booking-event-status">
+          {b.event_status_label}. Your booking history and payment details remain available below.
+        </div>
+      )}
+
+      {b.status === "confirmed" && !b.event_status_label && (
         <div className="mb-6 rounded-xl border border-border bg-card p-4">
           <div className="flex items-start gap-2 text-sm text-muted-foreground">
             <EnvelopeSimple size={17} className="text-emerald-600 mt-0.5 shrink-0" />

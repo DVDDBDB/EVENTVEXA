@@ -14,7 +14,15 @@ from typing import List, Optional
 from core import (db, gen_id, now_iso, get_current_user, require_roles, get_config, notify, clean, audit_log)
 from delivery_service import deliver_tickets
 from pdf_service import build_ticket_pdf
-from event_utils import find_occ, find_cat, occ_paid, cats, public_event, maps_link
+from event_utils import (
+    cats,
+    find_cat,
+    find_occ,
+    maps_link,
+    occ_paid,
+    occurrence_has_ended,
+    public_event,
+)
 from routes_coupons import validate_coupon, record_redemption
 import payments
 
@@ -88,14 +96,13 @@ async def _validate_coupon(code, base):
 
 async def _compute(body, user, cfg):
     event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
-    if not event or event["status"] != "published":
+    if not event:
         raise HTTPException(404, "Event not available for booking.")
+    occ = find_occ(event, body.occurrence_id)
+    _assert_bookable(event, occ)
     dl = (event.get("deadlines") or {}).get("tickets")
     if _deadline_past(dl):
         raise HTTPException(400, "Ticket sales have closed for this event.")
-    occ = find_occ(event, body.occurrence_id)
-    if not occ or occ.get("status") == "cancelled":
-        raise HTTPException(404, "This show is not available for booking.")
     paid = occ_paid(occ)
     cat_map = {c["id"]: c for c in cats(occ)}
     line_items, subtotal, total_qty = [], 0.0, 0
@@ -154,6 +161,19 @@ async def _compute(body, user, cfg):
     return base_result
 
 
+def _assert_bookable(event, occ):
+    if event.get("status") == "cancelled":
+        raise HTTPException(409, "This event has been cancelled and is no longer accepting bookings.")
+    if event.get("status") != "published":
+        raise HTTPException(404, "Event not available for booking.")
+    if not occ:
+        raise HTTPException(404, "Show not found.")
+    if occ.get("status") == "cancelled":
+        raise HTTPException(409, "This show has been cancelled and is no longer accepting bookings.")
+    if occurrence_has_ended(occ):
+        raise HTTPException(410, "This event has ended and is no longer accepting bookings.")
+
+
 @router.post("/bookings/quote")
 async def quote(body: QuoteBody, user=Depends(require_roles("customer"))):
     cfg = await get_config()
@@ -194,11 +214,10 @@ async def create_payment_order(body: BookBody, user=Depends(require_roles("custo
 async def create_booking(body: BookBody, background: BackgroundTasks, user=Depends(require_roles("customer"))):
     cfg = await get_config()
     event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
-    if not event or event["status"] != "published":
+    if not event:
         raise HTTPException(404, "Event not available for booking.")
     occ = find_occ(event, body.occurrence_id)
-    if not occ:
-        raise HTTPException(404, "Show not found.")
+    _assert_bookable(event, occ)
     mode = occ.get("mode", "public")
     invite = None
     approval = None
@@ -308,6 +327,8 @@ async def create_booking(body: BookBody, background: BackgroundTasks, user=Depen
                "event_banner": event.get("banner"), "occurrence_id": occ["id"], "occurrence_label": occ_label,
                "mode": mode, "city": occ.get("city"), "venue": occ.get("venue"),
                "show_date": occ.get("date"), "show_time": occ.get("time"),
+               "event_timezone": occ.get("timezone"), "end_date": occ.get("end_date"),
+               "end_time": occ.get("end_time"), "ends_at": occ.get("ends_at"),
                "line_items": q["line_items"], "subtotal": q["subtotal"], "discount": q["discount"],
                "convenience_fee": q["convenience_fee"], "gst": q["gst"], "credits_amount": q["credits_amount"],
                "total": q["total"], "paid": q["paid"], "status": "confirmed",
@@ -381,14 +402,16 @@ async def razorpay_webhook(request: Request):
 @router.get("/bookings")
 async def my_bookings(status: Optional[str] = None, user=Depends(get_current_user)):
     bookings = await db.bookings.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
-    today = now_iso()[:10]
+    await _add_booking_event_status(bookings)
     for b in bookings:
         if b["status"] in ("cancelled", "refunded"):
             b["group"] = b["status"]
-        elif (b.get("show_date") or "9999") >= today:
-            b["group"] = "upcoming"
-        else:
+        elif b.get("event_lifecycle_status") == "cancelled":
+            b["group"] = "cancelled"
+        elif b.get("event_lifecycle_status") == "completed":
             b["group"] = "completed"
+        else:
+            b["group"] = "upcoming"
     if status:
         bookings = [b for b in bookings if b["group"] == status]
     return {"bookings": bookings}
@@ -413,7 +436,31 @@ async def booking_detail(booking_id: str, user=Depends(get_current_user)):
         raise HTTPException(404, "Booking not found")
     b["tickets"] = await db.tickets.find({"booking_id": booking_id}, {"_id": 0}).to_list(50)
     b["invoice"] = await db.invoices.find_one({"id": b.get("invoice_id")}, {"_id": 0}) if b.get("invoice_id") else None
+    await _add_booking_event_status([b])
     return b
+
+
+async def _add_booking_event_status(bookings):
+    event_ids = list({b.get("event_id") for b in bookings if b.get("event_id")})
+    events = await db.events.find({"id": {"$in": event_ids}}, {"_id": 0}).to_list(len(event_ids))
+    event_map = {event["id"]: event for event in events}
+    for booking in bookings:
+        event = event_map.get(booking.get("event_id"))
+        occurrence = find_occ(event, booking.get("occurrence_id")) if event else None
+        lifecycle = "upcoming"
+        if event and event.get("status") == "cancelled":
+            lifecycle = "cancelled"
+        elif occurrence and occurrence.get("status") == "cancelled":
+            lifecycle = "cancelled"
+        elif occurrence and occurrence_has_ended(occurrence):
+            lifecycle = "completed"
+        elif occurrence_has_ended(booking):
+            lifecycle = "completed"
+        booking["event_lifecycle_status"] = lifecycle
+        booking["event_status_label"] = {
+            "cancelled": "Event Cancelled",
+            "completed": "Event Completed",
+        }.get(lifecycle)
 
 
 @router.post("/bookings/{booking_id}/cancel")
@@ -502,6 +549,7 @@ async def join_waitlist(body: WaitlistBody, user=Depends(require_roles("customer
     if not event:
         raise HTTPException(404, "Event not found")
     occ = find_occ(event, body.occurrence_id)
+    _assert_bookable(event, occ)
     cat = find_cat(occ, body.category_id) if occ else None
     if not cat or not cat.get("waitlist_enabled"):
         raise HTTPException(400, "Waitlist is not available for this ticket.")
@@ -552,10 +600,11 @@ class ApprovalBody(BaseModel):
 
 @router.post("/approval-request")
 async def request_approval(body: ApprovalBody, user=Depends(require_roles("customer"))):
-    event = await db.events.find_one({"id": body.event_id, "status": "published"}, {"_id": 0})
+    event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
     if not event:
         raise HTTPException(404, "Event not found")
     occ = find_occ(event, body.occurrence_id)
+    _assert_bookable(event, occ)
     if not occ or occ.get("mode") != "approval":
         raise HTTPException(400, "This show does not require approval.")
     existing = await db.approval_requests.find_one({"event_id": event["id"], "occurrence_id": occ["id"],

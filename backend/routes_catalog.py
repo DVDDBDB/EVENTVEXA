@@ -3,7 +3,7 @@ from typing import Optional
 from datetime import date, timedelta
 
 from core import db, get_optional_user, get_config
-from event_utils import event_card, public_event, public_occs, occs
+from event_utils import event_availability, event_card, public_event, public_occs, occs
 
 router = APIRouter()
 
@@ -144,7 +144,7 @@ async def event_detail(event_id: str, user=Depends(get_optional_user)):
     e = await db.events.find_one({"id": event_id}, {"_id": 0})
     if not e:
         raise HTTPException(404, "Event not found")
-    if e["status"] != "published":
+    if e["status"] not in ("published", "cancelled"):
         is_owner = user and (user.get("id") == e.get("organizer_id") or user.get("role") == "admin")
         if not is_owner:
             raise HTTPException(404, "Event not found")
@@ -152,12 +152,16 @@ async def event_detail(event_id: str, user=Depends(get_optional_user)):
     out = public_event(e)
     out["organizer_name"] = (org or {}).get("name") if org else None
     out["rating"] = {"average": e.get("rating_avg", 0), "count": e.get("rating_count", 0)}
-    out["on_sale"] = any(o.get("on_sale", True) for o in out["occurrences"])
+    out["on_sale"] = any(
+        o.get("on_sale", True) and o.get("availability") == "active"
+        for o in out["occurrences"]
+    )
     out["gallery"] = e.get("gallery", [])
     out["cover"] = e.get("cover")
     dl = e.get("deadlines") or {}
     out["deadlines"] = dl
     out["closed"] = {k: _dl_past(v) for k, v in dl.items()}
+    out["customer_status"] = event_availability(e)
     out["liked"] = False
     out["wishlisted"] = False
     out["has_booking"] = False

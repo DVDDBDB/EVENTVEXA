@@ -203,12 +203,21 @@ export default function EventDetail() {
   const step = (catId, delta, max) => setQty((s) => ({ ...s, [catId]: Math.min(max, Math.max(0, (s[catId] || 0) + delta)) }));
 
   const openBooking = () => {
+    if (event?.customer_status === "cancelled" || occ?.availability === "cancelled") {
+      toast.error("This event has been cancelled and cannot be booked.");
+      return;
+    }
+    if (event?.customer_status === "ended" || occ?.availability === "ended") {
+      toast.error("This event has ended and cannot be booked.");
+      return;
+    }
     if (!user) { toast.info("Please log in to book."); navigate("/login"); return; }
     if (user.role !== "customer") { toast.error("Switch to a customer account to book tickets."); return; }
     setOpen(true);
   };
 
   const requestApproval = async () => {
+    if (event?.customer_status !== "active" || occ?.availability !== "active") return;
     if (!user) { navigate("/login"); return; }
     try {
       const { data } = await api.post("/approval-request", { event_id: id, occurrence_id: occ.id, qty: 1 });
@@ -218,6 +227,7 @@ export default function EventDetail() {
   };
 
   const joinWaitlist = async (catId) => {
+    if (event?.customer_status !== "active" || occ?.availability !== "active") return;
     if (!user) { navigate("/login"); return; }
     try {
       const { data } = await api.post("/waitlist", { event_id: id, occurrence_id: occ.id, category_id: catId, qty: 1 });
@@ -243,6 +253,10 @@ export default function EventDetail() {
   };
 
   const pay = async () => {
+    if (event?.customer_status !== "active" || occ?.availability !== "active") {
+      toast.error("This event is no longer available for booking.");
+      return;
+    }
     setPaying(true);
     const body = { event_id: id, occurrence_id: selOcc, items, coupon_code: coupon || null, use_credits: useCredits, invite_token: invite?.token || null };
     try {
@@ -285,7 +299,13 @@ export default function EventDetail() {
   const inviteLockedHere = occ?.mode === "invite_only" && !(invite?.valid && invite?.occurrence?.id === occ.id);
   const approvalPending = occ?.mode === "approval" && approval?.status === "pending";
   const approvalApproved = occ?.mode === "approval" && approval?.status === "approved";
-  const canOpenBooking = occ && !inviteLockedHere && !(occ.mode === "approval" && !approvalApproved);
+  const unavailableStatus = event.customer_status === "cancelled" || occ?.availability === "cancelled"
+    ? "cancelled"
+    : event.customer_status === "ended" || occ?.availability === "ended"
+      ? "ended"
+      : null;
+  const canOpenBooking = occ && !unavailableStatus && !inviteLockedHere
+    && !(occ.mode === "approval" && !approvalApproved);
   const liked = social?.isLiked(id);
   const wished = social?.isWishlisted(id);
   const shareUrl = `${window.location.origin}/events/${id}`;
@@ -419,7 +439,9 @@ export default function EventDetail() {
                           className={`w-full text-left p-3 rounded-lg border transition-colors ${selOcc === o.id ? "border-primary bg-primary/5" : "border-border hover:border-foreground/30"}`}>
                           <div className="flex items-center justify-between">
                             <span className="font-semibold text-sm">{fmtDate(o.date)}</span>
-                            {MODE_LABEL[o.mode] && <span className="text-[10px] font-bold uppercase text-navy bg-navy/10 px-2 py-0.5 rounded-full">{MODE_LABEL[o.mode]}</span>}
+                            {o.availability === "cancelled" ? <StatusBadge status="cancelled" />
+                              : o.availability === "ended" ? <StatusBadge status="completed" />
+                                : MODE_LABEL[o.mode] && <span className="text-[10px] font-bold uppercase text-navy bg-navy/10 px-2 py-0.5 rounded-full">{MODE_LABEL[o.mode]}</span>}
                           </div>
                           <div className="text-xs text-muted-foreground mt-0.5">{o.venue}, {o.city}{o.label ? ` · ${o.label}` : ""}</div>
                         </button>
@@ -428,7 +450,18 @@ export default function EventDetail() {
                   </div>
                 )}
 
-                {occ && (
+                {unavailableStatus ? (
+                  <div className="rounded-lg border border-border bg-muted p-4 text-sm" data-testid="event-unavailable-status">
+                    <div className="font-semibold text-foreground">
+                      {unavailableStatus === "cancelled" ? "Event Cancelled" : "Event ended"}
+                    </div>
+                    <p className="mt-1 text-muted-foreground">
+                      {unavailableStatus === "cancelled"
+                        ? "This event is no longer accepting bookings."
+                        : "This event has finished and is no longer accepting bookings."}
+                    </p>
+                  </div>
+                ) : occ && (
                   <>
                     <div className="text-sm text-muted-foreground">{occ.is_free ? "Free entry" : "Starting from"}</div>
                     <div className="font-heading text-3xl font-bold tracking-tight">

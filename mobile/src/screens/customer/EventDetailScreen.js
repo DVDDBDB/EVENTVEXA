@@ -29,13 +29,19 @@ export default function EventDetailScreen({ route, navigation }) {
   const occ = (ev.occurrences || []).find((o) => o.id === occId) || (ev.occurrences || [])[0];
   const categories = occ?.ticket_categories || [];
   const img = ev.cover || ev.banner || (ev.gallery && ev.gallery[0]);
-  const closed = ev.closed?.tickets;
+  const unavailableStatus = ev.customer_status === "cancelled" || occ?.availability === "cancelled"
+    ? "cancelled"
+    : ev.customer_status === "ended" || occ?.availability === "ended"
+      ? "ended"
+      : null;
+  const closed = ev.closed?.tickets || !!unavailableStatus;
 
   const items = Object.entries(qty).filter(([, q]) => q > 0).map(([category_id, q]) => ({ category_id, qty: q }));
   const total = categories.reduce((s, c) => s + catPrice(c) * (qty[c.id] || 0), 0);
   const step = (cid, d) => setQty((p) => ({ ...p, [cid]: Math.max(0, (p[cid] || 0) + d) }));
 
   const proceed = () => {
+    if (unavailableStatus) return;
     navigation.navigate("Booking", { eventId: ev.id, occurrenceId: occ.id, items, eventTitle: ev.title });
   };
 
@@ -53,9 +59,21 @@ export default function EventDetailScreen({ route, navigation }) {
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
           {ev.genre ? <Badge label={ev.genre} tone="primary" /> : null}
           {ev.rating?.count ? <Badge label={`★ ${ev.rating.average} (${ev.rating.count})`} tone="warning" /> : null}
-          {closed ? <Badge label="Sales closed" tone="danger" /> : null}
+          {unavailableStatus ? <Badge label={unavailableStatus === "cancelled" ? "Event cancelled" : "Event ended"} tone="danger" /> : null}
+          {!unavailableStatus && closed ? <Badge label="Sales closed" tone="danger" /> : null}
         </View>
         {ev.organizer_name ? <Text style={styles.by}>By {ev.organizer_name}</Text> : null}
+
+        {unavailableStatus ? (
+          <View style={styles.statusBox} testID="event-unavailable-status">
+            <Text style={styles.statusTitle}>{unavailableStatus === "cancelled" ? "Event Cancelled" : "Event ended"}</Text>
+            <Text style={styles.statusText}>
+              {unavailableStatus === "cancelled"
+                ? "This event is no longer accepting bookings."
+                : "This event has finished and is no longer accepting bookings."}
+            </Text>
+          </View>
+        ) : null}
 
         {ev.description ? <Text style={styles.desc}>{ev.description}</Text> : null}
 
@@ -129,6 +147,9 @@ const styles = StyleSheet.create({
   desc: { color: colors.muted, fontSize: font.body, lineHeight: 22, marginTop: 14 },
   section: { color: colors.text, fontSize: font.h3, fontWeight: "700", marginTop: 22, marginBottom: 12 },
   occBox: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: 14, marginTop: 16 },
+  statusBox: { backgroundColor: colors.danger + "22", borderColor: colors.danger + "66", borderWidth: 1, borderRadius: radius.md, padding: 14, marginTop: 16 },
+  statusTitle: { color: colors.danger, fontSize: font.body, fontWeight: "800" },
+  statusText: { color: colors.muted, fontSize: font.small, lineHeight: 19, marginTop: 4 },
   catRow: { flexDirection: "row", alignItems: "center", backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: 14, marginBottom: 10 },
   catName: { color: colors.text, fontSize: font.body, fontWeight: "600" },
   catPrice: { color: colors.muted, fontSize: font.small, marginTop: 3 },

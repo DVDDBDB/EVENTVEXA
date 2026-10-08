@@ -49,6 +49,7 @@ const STATUS_STYLES = {
   incomplete: "bg-zinc-500/15 text-zinc-300 border border-zinc-500/25", unpublished: "bg-zinc-500/15 text-zinc-300 border border-zinc-500/25",
   rejected: "bg-red-500/15 text-red-300 border border-red-500/25", blocked: "bg-red-500/15 text-red-300 border border-red-500/25", cancelled: "bg-red-500/15 text-red-300 border border-red-500/25",
   refunded: "bg-blue-500/15 text-blue-300 border border-blue-500/25", suspended: "bg-orange-500/15 text-orange-300 border border-orange-500/25",
+  completed: "bg-blue-500/15 text-blue-300 border border-blue-500/25",
   correction_required: "bg-orange-500/15 text-orange-300 border border-orange-500/25",
 };
 

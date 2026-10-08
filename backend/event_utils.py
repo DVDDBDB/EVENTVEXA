@@ -9,7 +9,12 @@ each ticket category grants access to a set of checkpoint ids.
 PUBLIC_MODES = ("public", "approval")  # visible in discovery
 PRIVATE_MODES = ("rsvp", "invite_only")  # hidden guest-list events
 
+from datetime import datetime, time, timedelta, timezone
 from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
+
+
+DEFAULT_EVENT_TIMEZONE = "Asia/Kolkata"
 
 
 def maps_link(occ):
@@ -29,6 +34,75 @@ def occs(e):
 
 def cats(occ):
     return occ.get("ticket_categories") or []
+
+
+def occurrence_end_datetime(occ):
+    """Return an occurrence's end moment in UTC, respecting its stored timezone."""
+    if not occ:
+        return None
+    for key in ("ends_at", "end_datetime"):
+        raw = occ.get(key)
+        if not raw:
+            continue
+        try:
+            result = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if result.tzinfo is None:
+                result = result.replace(tzinfo=_occurrence_timezone(occ))
+            return result.astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            continue
+
+    date_value = occ.get("end_date") or occ.get("date")
+    time_value = occ.get("end_time")
+    if not date_value:
+        return None
+    try:
+        day = datetime.fromisoformat(str(date_value)).date()
+        if time_value:
+            end_time = time.fromisoformat(str(time_value)[:8])
+        elif occ.get("duration_minutes"):
+            start_time = time.fromisoformat(str(occ.get("time") or "00:00")[:8])
+            start = datetime.combine(day, start_time, _occurrence_timezone(occ))
+            return start.astimezone(timezone.utc) + timedelta(minutes=int(occ["duration_minutes"]))
+        else:
+            end_time = time.fromisoformat(str(occ.get("time") or "00:00")[:8])
+        result = datetime.combine(day, end_time, _occurrence_timezone(occ))
+        return result.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _occurrence_timezone(occ):
+    try:
+        zone_name = occ.get("timezone") or occ.get("event_timezone") or DEFAULT_EVENT_TIMEZONE
+        return ZoneInfo(zone_name)
+    except Exception:
+        return ZoneInfo(DEFAULT_EVENT_TIMEZONE)
+
+
+def occurrence_has_ended(occ, now=None):
+    end_at = occurrence_end_datetime(occ)
+    if not end_at:
+        return False
+    current = now or datetime.now(timezone.utc)
+    return end_at < current
+
+
+def occurrence_availability(occ, now=None):
+    if occ.get("status") == "cancelled":
+        return "cancelled"
+    if occurrence_has_ended(occ, now):
+        return "ended"
+    return "active"
+
+
+def event_availability(event, now=None):
+    if event.get("status") == "cancelled":
+        return "cancelled"
+    occurrences = occs(event)
+    if occurrences and all(occurrence_availability(occ, now) != "active" for occ in occurrences):
+        return "ended"
+    return "active"
 
 
 def find_occ(e, occurrence_id):
@@ -86,7 +160,12 @@ def event_sold(e):
 
 
 def public_occs(e):
-    return [o for o in occs(e) if o.get("mode", "public") in PUBLIC_MODES and o.get("status") != "cancelled"]
+    return [
+        o
+        for o in occs(e)
+        if o.get("mode", "public") in PUBLIC_MODES
+        and occurrence_availability(o) == "active"
+    ]
 
 
 def primary_occ(e):
@@ -95,7 +174,7 @@ def primary_occ(e):
 
 
 def event_card(e):
-    pub = public_occs(e) or occs(e)
+    pub = public_occs(e)
     cities = sorted({o.get("city") for o in pub if o.get("city")})
     dates = sorted({o.get("date") for o in pub if o.get("date")})
     prices = [c.get("price", 0) for o in pub if not o.get("is_free") for c in cats(o)]
@@ -106,7 +185,8 @@ def event_card(e):
         "cities": cities, "city": cities[0] if cities else None,
         "venue": prim.get("venue"), "genre": e.get("genre"), "category": e.get("category"),
         "tags": e.get("tags", []), "min_price": min(prices) if prices else 0,
-        "is_free": event_is_free(e), "date": dates[0] if dates else None, "dates": dates,
+        "is_free": bool(pub) and all(o.get("is_free") for o in pub),
+        "date": dates[0] if dates else None, "dates": dates,
         "occurrence_count": len(pub), "modes": modes,
         "is_featured": e.get("is_featured", False), "capacity": event_capacity(e),
         "sold": event_sold(e), "age_restriction": e.get("age_restriction"),
@@ -118,9 +198,16 @@ def event_card(e):
 
 
 def public_event(e):
-    """Full event with derived fields + only visible occurrences for customer detail."""
+    """Full event with lifecycle state for customer detail and historical direct links."""
     out = dict(e)
-    out["occurrences"] = [o for o in occs(e) if o.get("status") != "cancelled"]
+    out["occurrences"] = [
+        {
+            **o,
+            "availability": occurrence_availability(o),
+            "has_ended": occurrence_has_ended(o),
+        }
+        for o in occs(e)
+    ]
     out["cities"] = event_cities(e)
     out["dates"] = event_dates(e)
     out["min_price"] = event_min_price(e)
@@ -130,4 +217,5 @@ def public_event(e):
     prim = primary_occ(e)
     out["city"] = prim.get("city")
     out["venue"] = prim.get("venue")
+    out["customer_status"] = event_availability(e)
     return out

@@ -33,8 +33,8 @@ async def my_likes(user=Depends(get_current_user)):
     likes = await db.likes.find({"user_id": user["id"]}, {"_id": 0}).to_list(2000)
     ids = [l["event_id"] for l in likes]
     events = await db.events.find({"id": {"$in": ids}, "status": "published"}, {"_id": 0}).to_list(2000)
-    from event_utils import event_card
-    return {"events": [event_card(e) for e in events]}
+    from event_utils import event_card, public_occs
+    return {"events": [event_card(e) for e in events if public_occs(e)]}
 
 
 # ---------------- Reviews ----------------
@@ -125,5 +125,5 @@ async def my_wishlist(user=Depends(get_current_user)):
     items = await db.wishlists.find({"user_id": user["id"]}, {"_id": 0}).to_list(2000)
     ids = [w["event_id"] for w in items]
     events = await db.events.find({"id": {"$in": ids}, "status": "published"}, {"_id": 0}).to_list(2000)
-    from event_utils import event_card
-    return {"events": [event_card(e) for e in events]}
+    from event_utils import event_card, public_occs
+    return {"events": [event_card(e) for e in events if public_occs(e)]}

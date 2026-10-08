@@ -78,9 +78,18 @@ export default function MyBookings() {
                   <div className="flex-1 min-w-0 py-1">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-heading font-semibold text-lg tracking-tight truncate">{b.event_title}</h3>
-                      <StatusBadge status={b.status} />
+                      <StatusBadge status={b.event_lifecycle_status === "cancelled" ? "cancelled" : b.status} />
                     </div>
                     <div className="text-sm text-muted-foreground mt-1">{b.show_date} · {b.city}</div>
+                    {b.event_status_label && (
+                      <div className="mt-1 text-xs font-semibold text-amber-300" data-testid={`booking-event-status-${b.id}`}>
+                        {b.event_status_label}
+                      </div>
+                    )}
+                    <div className="mt-1 text-xs text-muted-foreground">Booking ID: {b.id}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      Ticket type: {(b.line_items || []).map((item) => item.name).join(", ") || "—"}
+                    </div>
                     <div className="mt-2 flex items-center justify-between">
                       <span className="text-sm inline-flex items-center gap-1.5"><TicketIcon size={15} /> {b.ticket_count} ticket(s)</span>
                       <span className="font-semibold">{money(b.total)}</span>

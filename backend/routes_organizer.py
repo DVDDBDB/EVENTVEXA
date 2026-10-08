@@ -229,6 +229,11 @@ def _norm_event(data, organizer_id, existing=None):
             "id": oid, "label": (o.get("label") or "").strip(), "date": o.get("date"),
             "time": o.get("time", "19:00"), "venue": o.get("venue"), "address": o.get("address"),
             "city": o.get("city"), "status": o.get("status", "scheduled"),
+            "timezone": o.get("timezone") or data.get("timezone") or "Asia/Kolkata",
+            "end_date": o.get("end_date") or None,
+            "end_time": o.get("end_time") or None,
+            "ends_at": o.get("ends_at") or o.get("end_datetime") or None,
+            "duration_minutes": int(o.get("duration_minutes") or 0) or None,
             "map_link": (o.get("map_link") or "").strip() or None,
             "mode": o.get("mode", "public"), "requires_payment": bool(o.get("requires_payment", True)),
             "is_free": bool(o.get("is_free", False)), "on_sale": bool(o.get("on_sale", True)), "ticket_categories": ocats})

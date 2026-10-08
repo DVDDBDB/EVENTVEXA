@@ -41,9 +41,16 @@ export default function BookingsScreen() {
             <View style={styles.card} testID={`booking-${item.id}`}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
                 <Text numberOfLines={1} style={styles.evt}>{item.event_title}</Text>
-                <Badge label={item.status} tone={item.status === "confirmed" ? "success" : item.status === "refunded" ? "warning" : "muted"} />
+                <Badge
+                  label={item.event_status_label || item.status}
+                  tone={item.event_lifecycle_status === "cancelled" ? "danger" : item.status === "confirmed" ? "success" : item.status === "refunded" ? "warning" : "muted"}
+                />
               </View>
               <Text style={styles.meta}>{item.occurrence_label || item.show_date}</Text>
+              <Text style={styles.meta}>Booking ID: {item.id}</Text>
+              <Text style={styles.meta}>
+                Ticket type: {(item.line_items || []).map((line) => line.name).join(", ") || "—"}
+              </Text>
               <View style={styles.foot}>
                 <Text style={styles.count}>{item.ticket_count} ticket(s)</Text>
                 <Text style={styles.total}>{item.paid ? money(item.total) : "Free"}</Text>
