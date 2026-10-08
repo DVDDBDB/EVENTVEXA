@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { Sparkle, MapPin, SignOut, Ticket, Gift, CreditCard, Gear, Question, Receipt, CaretDown, NavigationArrow, Heart } from "@phosphor-icons/react";
 import { Logo } from "./shared";
+import { PlayStoreLink } from "./PlayStoreLink";
 import { Button } from "./ui/button";
 import { useConfig, getSavedCity, saveCity } from "../lib/useConfig";
 import { useAuth } from "../context/AuthContext";
@@ -141,6 +142,7 @@ export default function CustomerLayout() {
             <Link to="/legal/refund-policy" className="text-muted-foreground hover:text-foreground">Refunds</Link>
             <Link to="/support" className="text-muted-foreground hover:text-foreground">Support</Link>
           </div>
+          <PlayStoreLink testId="customer-play-store-footer" footer />
         </div>
       </footer>
     </div>

@@ -5,6 +5,7 @@ import { Sparkle, ArrowRight, Ticket, ChartLineUp, ShieldCheck, QrCode } from "@
 import { Logo } from "../components/shared";
 import { Button } from "../components/ui/button";
 import EventCard from "../components/EventCard";
+import { PlayStoreLink } from "../components/PlayStoreLink";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { getSavedCity } from "../lib/useConfig";
@@ -65,6 +66,7 @@ export default function Landing() {
                 <Button asChild size="lg" variant="outline" className="rounded-full h-12 px-7 border-foreground/20 bg-background/40 backdrop-blur" data-testid="hero-organizer">
                   <Link to="/become-organizer">Become an organizer</Link>
                 </Button>
+                <PlayStoreLink testId="landing-play-store-download" />
               </div>
               <div className="mt-10 flex flex-wrap gap-6 text-sm text-muted-foreground">
                 {[[Ticket, "M-Tickets & QR"], [ChartLineUp, "AI analytics"], [ShieldCheck, "Secure KYC"], [QrCode, "Gate check-in"]].map(([Icon, l], i) => (
@@ -95,6 +97,18 @@ export default function Landing() {
           </div>
         </section>
       )}
+
+      <footer className="border-t border-border">
+        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 md:flex-row md:items-center md:justify-between md:px-6">
+          <div>
+            <Logo />
+            <p className="mt-2 max-w-sm text-sm text-muted-foreground">
+              Discover, book, and manage event tickets — all in one place.
+            </p>
+          </div>
+          <PlayStoreLink testId="landing-play-store-footer" footer />
+        </div>
+      </footer>
     </div>
   );
 }
