@@ -98,19 +98,16 @@ class TestAuthFlow:
         # forgot -> reset
         r = requests.post(f"{BASE}/auth/forgot-password", json={"email": email}, timeout=20)
         assert r.status_code == 200
-        otp2 = r.json().get("dev_otp")
-        assert otp2
-        new_pw = "NewPass1!"
+        assert "dev_otp" not in r.json()
         r = requests.post(f"{BASE}/auth/reset-password",
-                          json={"email": email, "otp": otp2, "new_password": new_pw}, timeout=20)
-        assert r.status_code == 200
-
-        # login with new password
-        tok, _ = _login(email, new_pw)
+                          json={"email": email, "otp": "000000", "new_password": "NewPass1!"}, timeout=20)
+        assert r.status_code == 400
+        assert "dev_otp" not in r.json()
 
         # change password
+        tok, _ = _login(email, password)
         r = requests.post(f"{BASE}/auth/change-password", headers=_hdr(tok),
-                          json={"old_password": new_pw, "new_password": "Third123!"}, timeout=20)
+                          json={"old_password": password, "new_password": "Third123!"}, timeout=20)
         assert r.status_code == 200
         _login(email, "Third123!")
 

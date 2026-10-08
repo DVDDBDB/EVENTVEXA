@@ -89,8 +89,10 @@ export default function AuthPage() {
 
   const doResend = async () => {
     try {
-      const { data } = await api.post("/auth/resend-otp", { email: form.email, purpose: "email_verify" });
-      setDevOtp(data.dev_otp || ""); setCooldown(data.cooldown || 30);
+      const purpose = mode === "reset" ? "password_reset" : "email_verify";
+      const { data } = await api.post("/auth/resend-otp", { email: form.email, purpose });
+      setDevOtp(mode === "reset" ? "" : (data.dev_otp || ""));
+      setCooldown(data.cooldown || 30);
       toast.success("New code sent.");
     } catch (e) { toast.error(apiErr(e)); }
   };
@@ -106,8 +108,9 @@ export default function AuthPage() {
   const doForgot = async () => {
     setLoading(true);
     try {
-      const { data } = await api.post("/auth/forgot-password", { email: form.email });
-      setDevOtp(data.dev_otp || ""); setMode("reset");
+      await api.post("/auth/forgot-password", { email: form.email });
+      setDevOtp("");
+      setMode("reset");
       toast.success("Reset code sent (if the account exists).");
     } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
   };
@@ -243,7 +246,7 @@ export default function AuthPage() {
             </>
           )}
 
-          {devOtp && ["otp", "reset", "mobile-otp"].includes(mode) && (
+          {devOtp && ["otp", "mobile-otp"].includes(mode) && (
             <div className="mt-5 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm" data-testid="dev-otp-hint">
               <span className="font-semibold text-primary">Demo OTP:</span> <span className="font-mono text-lg tracking-widest">{devOtp}</span>
               <div className="text-xs text-muted-foreground mt-0.5">Also sent to you. (Shown for demo/testing.)</div>

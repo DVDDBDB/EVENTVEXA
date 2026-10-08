@@ -192,6 +192,8 @@ async def resend_otp(body: ResendBody):
     email = body.email.lower().strip()
     user = await db.users.find_one({"email": email})
     if not user:
+        if body.purpose == "password_reset":
+            return {"message": "If an account exists, a reset code has been sent."}
         raise HTTPException(404, "Account not found")
     cfg = await get_config()
     last = await db.otps.find_one({"identifier": email, "purpose": body.purpose}, sort=[("created_at", -1)])
@@ -200,9 +202,20 @@ async def resend_otp(body: ResendBody):
             raise HTTPException(429, "Please wait before requesting another code.")
         if last.get("resend_count", 0) >= cfg["otp"]["resend_max"]:
             raise HTTPException(429, "Resend limit reached. Try again later.")
-    code = await _issue_otp(email, body.purpose, "email", user.get("name"), email=email)
+    try:
+        code = await _issue_otp(email, body.purpose, "email", user.get("name"), email=email)
+    except Exception:
+        if body.purpose == "password_reset":
+            logger.error("Password reset resend delivery failed for %s", email)
+            return {"message": "If an account exists, a reset code has been sent."}
+        raise
     await db.otps.update_one({"identifier": email, "purpose": body.purpose, "code": code},
                              {"$inc": {"resend_count": (last.get("resend_count", 0) + 1) if last else 1}})
+    if body.purpose == "password_reset":
+        return {
+            "message": "If an account exists, a reset code has been sent.",
+            "cooldown": cfg["otp"]["resend_cooldown_seconds"],
+        }
     return {"message": "OTP resent.", "dev_otp": code, "cooldown": cfg["otp"]["resend_cooldown_seconds"]}
 
 
@@ -539,8 +552,10 @@ async def forgot_password(body: ForgotBody):
     email = body.email.lower().strip()
     user = await db.users.find_one({"email": email})
     if user and user.get("password_hash"):
-        code = await _issue_otp(email, "password_reset", "email", user.get("name"), email=email)
-        return {"message": "If an account exists, a reset code has been sent.", "dev_otp": code}
+        try:
+            await _issue_otp(email, "password_reset", "email", user.get("name"), email=email)
+        except Exception:
+            logger.error("Password reset OTP delivery failed for %s", email)
     return {"message": "If an account exists, a reset code has been sent."}
 
 
@@ -551,8 +566,13 @@ async def reset_password(body: ResetBody):
         raise HTTPException(400, "Password must be at least 8 characters and include letters and numbers.")
     user = await db.users.find_one({"email": email})
     if not user:
-        raise HTTPException(404, "Account not found")
-    await _verify_otp(email, "password_reset", body.otp)
+        raise HTTPException(400, "Invalid or expired reset code.")
+    try:
+        await _verify_otp(email, "password_reset", body.otp)
+    except HTTPException as error:
+        if error.status_code in (400, 429):
+            raise HTTPException(400, "Invalid or expired reset code.")
+        raise
     await db.users.update_one({"id": user["id"]},
                               {"$set": {"password_hash": hash_password(body.new_password), "updated_at": now_iso()}})
     await audit_log(user["id"], "auth.password_reset", "user", user["id"])
