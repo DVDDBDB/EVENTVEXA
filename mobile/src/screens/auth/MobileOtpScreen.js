@@ -7,8 +7,9 @@ import { colors, spacing, font } from "../../theme";
 
 function normalizeIndianMobile(value) {
   let digits = String(value || "").replace(/\D/g, "");
+  if (digits.startsWith("0") && digits.length === 11) digits = digits.slice(1);
   if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
-  return digits.length === 10 ? `+91${digits}` : null;
+  return digits.length === 10 && /^[6-9]/.test(digits) ? `+91${digits}` : null;
 }
 
 export default function MobileOtpScreen() {
@@ -28,7 +29,7 @@ export default function MobileOtpScreen() {
   }, [cooldown]);
 
   const requestOtp = async (isResend = false) => {
-    const normalized = mobile || normalizeIndianMobile(phoneInput);
+    const normalized = isResend ? mobile : normalizeIndianMobile(phoneInput);
     if (!normalized) {
       setErr("Enter a valid 10-digit Indian mobile number.");
       return;
@@ -42,7 +43,6 @@ export default function MobileOtpScreen() {
       setOtp("");
       setStep("otp");
       setCooldown(data.cooldown || 30);
-      if (isResend) setErr("");
     } catch (error) {
       setErr(apiErr(error));
     } finally {
@@ -123,7 +123,13 @@ export default function MobileOtpScreen() {
             testID="mobile-edit-number"
             title="Use a different number"
             variant="ghost"
-            onPress={() => { setStep("phone"); setOtp(""); setErr(""); }}
+            onPress={() => {
+              setStep("phone");
+              setMobile("");
+              setOtp("");
+              setCooldown(0);
+              setErr("");
+            }}
             style={{ marginTop: 8 }}
           />
         </>

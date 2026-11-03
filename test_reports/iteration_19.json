@@ -1,0 +1,30 @@
+{
+  "summary": "Mobile-only static/build validation of the EventVexa native Mobile OTP fix. PASS: the resolved expo config (`npx expo config`) has name EventVexa, scheme eventra, Android package com.emergent.tickerphoneapp.a3laqn and apiUrl https://eventvexa.com, with no msg91/widget keys in extra. config.js exports only API_URL and the Google IDs. MobileOtpScreen is pure native RN with no WebView, widget, token, otp-provider, ReactNativeWebView, dev OTP or simulated text. AuthContext mobileRequest/mobileVerify POST the relative routes /auth/mobile/request and /auth/mobile/verify, and mobileVerify calls applyAuth. GoogleButton.js and PaymentWebView.js are unchanged. PaymentWebView is the only WebView usage. `expo export --platform android --no-bytecode` succeeded (2MB bundle; it contains both mobile auth routes and no msg91/widget strings). The committed git scope for this fix is limited to 4 mobile files. FAIL: one functional bug in the 'Use a different number' flow (see below). No SMS was sent and no live API call was made. Whether the earlier approved SMS reached the device cannot be verified from this environment; only the user can confirm it.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MobileOtpScreen (Use a different number)", "issue": "requestOtp uses `const normalized = mobile || normalizeIndianMobile(phoneInput)`. Tapping 'Use a different number' (mobile-edit-number) never clears the `mobile` state, so a newly typed number is ignored and the OTP is re-sent to the OLD number. The screen also shows the old number in 'Enter the code sent to ...'. Fix: call setMobile('') in the edit-number handler, and make the phone step's Send OTP always use normalizeIndianMobile(phoneInput). Resend should keep using the stored mobile.", "selector": "[testID=mobile-edit-number], [testID=mobile-request-otp]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/mobile/tests/mobile_otp_static_test.js"],
+  "action_items": [
+    "MobileOtpScreen: clear the `mobile` state when the user taps 'Use a different number', and use the normalized phoneInput for a fresh request, so OTPs go to the newly entered number.",
+    "Optional: the resend cooldown carries over when the number is changed; reset it or apply it per number.",
+    "Optional: also accept an 11-digit number with a leading 0 (0XXXXXXXXXX) and reject numbers that don't start with 6-9.",
+    "Note: mobile/package-lock.json has an uncommitted change that adds expo-linear-gradient (it's already in package.json and used by ui.js/SplashPulse). The untracked frontend/yarn.lock and /app/yarn.lock are outside the mobile scope; make sure they are not part of this mobile-only change."
+  ],
+  "critical_code_review_comments": [
+    "Stale `mobile` state bug in the edit-number flow (HIGH, described above).",
+    "`if (isResend) setErr('')` is redundant because setErr('') already runs before the request.",
+    "apiErr correctly maps 502 on /auth/mobile/request to 'Unable to send OTP SMS. Please try again.'. Errors from invalid OTPs and from the API are shown in errBox from response detail."
+  ],
+  "updated_files": ["/app/mobile/tests/mobile_otp_static_test.js (new test file only; no app code modified)"],
+  "success_rate": {"backend": "N/A (skipped as requested)", "frontend": "~93% (13/14 static checks pass; Android export, config and scope checks pass)"},
+  "seed_data_creation": "None",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `node /app/mobile/tests/mobile_otp_static_test.js`; its last check covers the edit-number stale-state bug. Do NOT trigger /api/auth/mobile/request on production, because it sends a real SMS. Validate config with `npx expo config --type public --json` and the build with `npx expo export --platform android --no-bytecode --output-dir /tmp/expo-out`. No Expo web/device run was done.",
+  "rca of the issue": "Repro: enter number A, tap Send OTP, tap 'Use a different number', enter number B, tap Send OTP. The request goes to A, because `mobile` is still A and the `||` short-circuits. Mitigation: setMobile('') on edit, or compute the target number from phoneInput when step === 'phone'."
+}
