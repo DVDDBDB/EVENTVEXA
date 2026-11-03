@@ -16,6 +16,7 @@ DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
 SUFFIX = uuid.uuid4().hex[:10]
 CUSTOMER = ("customer@eventra.example", "Customer@123")
 ORGANIZER = ("organizer@eventra.example", "Organizer@123")
+ADMIN = ("jaineel014@gmail.com", "Admin@12345")
 
 
 def login(email, password):
@@ -113,8 +114,10 @@ def assert_status(response, expected, message):
 def main():
     customer = login(*CUSTOMER)
     organizer = login(*ORGANIZER)
+    admin = login(*ADMIN)
     customer_headers = {"Authorization": f"Bearer {customer['token']}"}
     organizer_headers = {"Authorization": f"Bearer {organizer['token']}"}
+    admin_headers = {"Authorization": f"Bearer {admin['token']}"}
     customer_id = customer["user"]["id"]
     organizer_id = organizer["user"]["id"]
     today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
@@ -143,14 +146,44 @@ def main():
         today - timedelta(days=2),
         organizer_id,
     )
+    running = event_doc(
+        f"evt_visibility_running_{SUFFIX}",
+        f"occ_visibility_running_{SUFFIX}",
+        f"Visibility Running {SUFFIX}",
+        "published",
+        today,
+        organizer_id,
+    )
+    running["occurrences"][0]["ends_at"] = (
+        datetime.now(timezone.utc) + timedelta(hours=1)
+    ).isoformat()
+    multi = event_doc(
+        f"evt_visibility_multi_{SUFFIX}",
+        f"occ_visibility_multi_{SUFFIX}",
+        f"Visibility Multi {SUFFIX}",
+        "published",
+        today + timedelta(days=2),
+        organizer_id,
+    )
+    completed_occurrence = dict(multi["occurrences"][0])
+    completed_occurrence["id"] = f"occ_visibility_multi_old_{SUFFIX}"
+    completed_occurrence["date"] = (today - timedelta(days=2)).isoformat()
+    completed_occurrence["end_date"] = (today - timedelta(days=2)).isoformat()
+    multi["occurrences"] = [completed_occurrence, multi["occurrences"][0]]
     booking_ids = [
         f"bkg_visibility_cancelled_{SUFFIX}",
         f"bkg_visibility_completed_{SUFFIX}",
     ]
-    event_ids = [active["id"], cancelled["id"], completed["id"]]
+    event_ids = [
+        active["id"],
+        cancelled["id"],
+        completed["id"],
+        running["id"],
+        multi["id"],
+    ]
 
     try:
-        DB.events.insert_many([active, cancelled, completed])
+        DB.events.insert_many([active, cancelled, completed, running, multi])
         DB.bookings.insert_many([
             booking_doc(booking_ids[0], cancelled, customer_id),
             booking_doc(booking_ids[1], completed, customer_id),
@@ -197,8 +230,20 @@ def main():
         assert_status(listing, 200, "public event list")
         listed_ids = {event["id"] for event in listing.json()["events"]}
         assert active["id"] in listed_ids, "active event must remain visible"
+        assert running["id"] in listed_ids, "running event must remain visible"
+        assert multi["id"] in listed_ids, "event with an upcoming occurrence must remain visible"
         assert cancelled["id"] not in listed_ids, "cancelled event must be hidden"
         assert completed["id"] not in listed_ids, "completed event must be hidden"
+
+        search = requests.get(
+            f"{API}/events",
+            params={"q": "Visibility", "genre": "Music"},
+            timeout=20,
+        )
+        assert_status(search, 200, "search and genre event list")
+        search_ids = {event["id"] for event in search.json()["events"]}
+        assert completed["id"] not in search_ids, "completed event must not reach search"
+        assert cancelled["id"] not in search_ids, "cancelled event must not reach search"
 
         discovery = requests.get(f"{API}/events/discovery", timeout=20)
         assert_status(discovery, 200, "discovery list")
@@ -207,13 +252,34 @@ def main():
             for group in ("featured", "trending", "today", "weekend", "next7", "recommended")
             for event in discovery.json().get(group, [])
         }
+        for cards in discovery.json().get("by_genre", {}).values():
+            discovery_ids.update(event["id"] for event in cards)
         assert cancelled["id"] not in discovery_ids, "cancelled event must not reach discovery"
         assert completed["id"] not in discovery_ids, "completed event must not reach discovery"
+        assert running["id"] in discovery_ids, "running event must reach discovery"
+        assert multi["id"] in discovery_ids, "multi-occurrence event must reach discovery"
 
-        for fixture, expected_status in ((cancelled, "cancelled"), (completed, "ended")):
+        for fixture, expected_status in ((cancelled, "cancelled"), (active, "active")):
             detail = requests.get(f"{API}/events/{fixture['id']}", timeout=20)
             assert_status(detail, 200, "direct event detail")
             assert detail.json()["customer_status"] == expected_status
+
+        for headers in ({}, customer_headers):
+            detail = requests.get(
+                f"{API}/events/{completed['id']}",
+                headers=headers,
+                timeout=20,
+            )
+            assert_status(detail, 404, "finished event must be hidden from public detail")
+
+        for headers in (organizer_headers, admin_headers):
+            detail = requests.get(
+                f"{API}/events/{completed['id']}",
+                headers=headers,
+                timeout=20,
+            )
+            assert_status(detail, 200, "owner/admin must retain historical event detail")
+            assert detail.json()["customer_status"] == "ended"
 
         history = requests.get(f"{API}/bookings", headers=customer_headers, timeout=20)
         assert_status(history, 200, "booking history")
@@ -242,6 +308,14 @@ def main():
         assert_status(organizer_events, 200, "organizer historical events")
         organizer_ids = {event["id"] for event in organizer_events.json()["events"]}
         assert set(event_ids).issubset(organizer_ids)
+        admin_events = requests.get(
+            f"{API}/admin/events",
+            headers=admin_headers,
+            timeout=20,
+        )
+        assert_status(admin_events, 200, "admin historical events")
+        admin_ids = {event["id"] for event in admin_events.json()["events"]}
+        assert set(event_ids).issubset(admin_ids)
         print("PASS: active, cancelled, and completed visibility rules verified")
     finally:
         DB.bookings.delete_many({"id": {"$in": booking_ids}})

@@ -48,6 +48,10 @@ def _has_public(e):
     return len(public_occs(e)) > 0
 
 
+def _is_publicly_visible(e):
+    return _has_public(e) and event_availability(e) == "active"
+
+
 def _matches_city(card, city):
     if not city or city.lower() == "all":
         return True
@@ -83,7 +87,7 @@ async def config_public():
 
 @router.get("/events/discovery")
 async def discovery(city: Optional[str] = None):
-    events = [e for e in await _published_events() if _has_public(e)]
+    events = [e for e in await _published_events() if _is_publicly_visible(e)]
     cards = [event_card(e) for e in events]
     cards = [c for c in cards if _matches_city(c, city)]
     today = date.today()
@@ -114,7 +118,7 @@ async def list_events(city: Optional[str] = None, genre: Optional[str] = None, q
                       date_filter: Optional[str] = None, frm: Optional[str] = None, to: Optional[str] = None,
                       price_min: Optional[float] = None, price_max: Optional[float] = None,
                       sort: str = "date"):
-    events = [e for e in await _published_events() if _has_public(e)]
+    events = [e for e in await _published_events() if _is_publicly_visible(e)]
     cards = [event_card(e) for e in events]
     cards = [c for c in cards if _matches_city(c, city)]
     if genre and genre.lower() != "all":
@@ -144,10 +148,13 @@ async def event_detail(event_id: str, user=Depends(get_optional_user)):
     e = await db.events.find_one({"id": event_id}, {"_id": 0})
     if not e:
         raise HTTPException(404, "Event not found")
-    if e["status"] not in ("published", "cancelled"):
-        is_owner = user and (user.get("id") == e.get("organizer_id") or user.get("role") == "admin")
-        if not is_owner:
-            raise HTTPException(404, "Event not found")
+    is_owner_or_admin = user and (
+        user.get("id") == e.get("organizer_id") or user.get("role") == "admin"
+    )
+    if e["status"] not in ("published", "cancelled") and not is_owner_or_admin:
+        raise HTTPException(404, "Event not found")
+    if event_availability(e) == "ended" and not is_owner_or_admin:
+        raise HTTPException(404, "Event not found")
     org = await db.users.find_one({"id": e.get("organizer_id")}, {"_id": 0, "password_hash": 0})
     out = public_event(e)
     out["organizer_name"] = (org or {}).get("name") if org else None

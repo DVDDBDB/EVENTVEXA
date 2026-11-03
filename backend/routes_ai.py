@@ -4,7 +4,14 @@ from typing import Optional, Any
 
 from core import db, gen_id, now_iso, get_current_user, require_roles, get_config, clean
 import ai_service
-from event_utils import event_card, event_capacity, event_sold, event_dates, public_occs
+from event_utils import (
+    event_availability,
+    event_card,
+    event_capacity,
+    event_sold,
+    event_dates,
+    public_occs,
+)
 from routes_organizer import _norm_event, compute_analytics
 
 router = APIRouter()
@@ -18,7 +25,11 @@ class FindBody(BaseModel):
 @router.post("/ai/customer/find")
 async def ai_find(body: FindBody, user=Depends(get_current_user)):
     events = await db.events.find({"status": "published"}, {"_id": 0}).to_list(300)
-    events = [e for e in events if public_occs(e)]
+    events = [
+        e
+        for e in events
+        if public_occs(e) and event_availability(e) == "active"
+    ]
     if body.city and body.city.lower() != "all":
         events = [e for e in events if body.city in [o.get("city") for o in public_occs(e)]]
     if not events:
