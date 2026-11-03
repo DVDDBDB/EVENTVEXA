@@ -1,0 +1,25 @@
+{
+  "summary": "Retest of the EventVexa mobile-only native OTP stale-number fix. The stale-number path is FIXED and was checked by running the code. A new behavioural test (mobile_otp_behavior_test.js) transpiles the real MobileOtpScreen with Babel and runs it through a minimal hook shim with a mocked AuthContext, so no network call or SMS happened. It runs this flow: request A (+919876543210), tap Use a different number, enter B (8123456789), Send OTP. The request goes to +918123456789 and the screen shows B, not A. Edit clears mobile, OTP, cooldown and error and returns to the phone step. Resend uses the stored mobile (B). Verify sends (B, otp). An invalid first digit (5) is rejected with no request. An API error stays on the phone step and shows the error. Normalisation: +91, 91-prefixed, plain 10-digit and leading-0 forms are accepted; numbers starting with 0-5, wrong lengths, +1 and 0091 forms are rejected (21/21 checks pass). The static test passes 14/14 (no WebView/widget/msg91/ReactNativeWebView/dev otp/simulated text/otp-provider; the edit reset is present). The resolved expo config has name EventVexa, scheme eventra, package com.emergent.tickerphoneapp.a3laqn, apiUrl https://eventvexa.com, and extra keys apiUrl plus the 3 Google IDs only. config.js exports only API_URL and the Google IDs. AuthContext mobileRequest POSTs /auth/mobile/request and mobileVerify POSTs /auth/mobile/verify and then calls applyAuth. GoogleButton.js and PaymentWebView.js have no changes since the rebrand commit. PaymentWebView is the only WebView usage (registered in RootNavigator). The Expo Android export passed (2MB bundle containing both auth routes and 'Use a different number', with no msg91/otp-provider strings). Scope: the fix commit touched only mobile/src/screens/auth/MobileOtpScreen.js, mobile/tests, mobile/package-lock.json and the test report. No SMS was sent and no production endpoint was called.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/mobile/tests/mobile_otp_static_test.js", "/app/mobile/tests/mobile_otp_behavior_test.js"],
+  "action_items": [
+    "Optional (LOW): the 'Use a different number' button stays enabled while a request is in flight (busy). If the user taps it during a resend, the pending response sets the step back to otp with the old number. Consider disabled={busy} on mobile-edit-number.",
+    "Housekeeping: untracked /app/yarn.lock and /app/frontend/yarn.lock are outside the mobile scope. Do not include them in this mobile-only change. mobile/package-lock.json (adds expo-linear-gradient) is still uncommitted."
+  ],
+  "critical_code_review_comments": [
+    "requestOtp(isResend) now computes `isResend ? mobile : normalizeIndianMobile(phoneInput)`, which is correct. The edit handler resets mobile, otp, cooldown and err.",
+    "After a successful request, setPhoneInput(normalized) pre-fills the input with '+91XXXXXXXXXX' when the user edits. This is fine, because the normaliser accepts it."
+  ],
+  "updated_files": ["/app/mobile/tests/mobile_otp_behavior_test.js (new test only; no app code modified)"],
+  "success_rate": {"backend": "N/A (skipped as requested)", "frontend": "100% (static 14/14, behavioural 21/21, config/export/scope checks pass)"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run `node /app/mobile/tests/mobile_otp_static_test.js` and `node /app/mobile/tests/mobile_otp_behavior_test.js` from /app/mobile; the behavioural test needs @babel/core plus the jsx/commonjs plugins from mobile/node_modules. Config: `npx expo config --type public --json`. Build: `npx expo export --platform android --no-bytecode --output-dir /tmp/expo-out`. Never call /api/auth/mobile/request on production, because it sends a real SMS.",
+  "rca of the issue": "Iteration 19 bug: requestOtp used `mobile || normalize(phoneInput)` and edit never cleared mobile. Now fixed: phone-step requests always normalise phoneInput, edit clears mobile, and this was verified by running the A-then-B flow."
+}

@@ -123,6 +123,7 @@ export default function MobileOtpScreen() {
             testID="mobile-edit-number"
             title="Use a different number"
             variant="ghost"
+            disabled={busy}
             onPress={() => {
               setStep("phone");
               setMobile("");
