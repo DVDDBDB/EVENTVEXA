@@ -11,6 +11,7 @@ from routes_checkin import perform_scan
 router = APIRouter()
 
 
+@router.get("/gate")
 @router.get("/gate/")
 async def gate_root():
     return {
@@ -94,6 +95,10 @@ async def assign_gate_staff(
 ):
     if len(body.pin.strip()) < 4:
         raise HTTPException(400, "PIN must be at least 4 digits.")
+    email = body.email.lower().strip()
+    existing_staff = await db.checkers.find_one({"email": email}, {"_id": 0, "id": 1})
+    if existing_staff:
+        raise HTTPException(400, "A gate staff account already uses this email.")
 
     events = []
     for event_id in list(dict.fromkeys(body.event_ids)):
@@ -115,7 +120,7 @@ async def assign_gate_staff(
         "id": gen_id("chk_"),
         "organizer_id": events[0]["organizer_id"],
         "name": body.name.strip(),
-        "email": body.email.lower().strip(),
+        "email": email,
         "pin": body.pin.strip(),
         "event_ids": [event["id"] for event in events],
         "checkpoint_ids": body.checkpoint_ids,

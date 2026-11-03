@@ -48,6 +48,7 @@ def main():
     ticket_id = f"tkt_gate_routes_{SUFFIX}"
     ticket_code = f"GATE{SUFFIX.upper()}"
     staff_email = f"gate-{SUFFIX}@example.com"
+    staff_id = None
 
     event = {
         "id": event_id,
@@ -189,6 +190,8 @@ def main():
         print("PASS: gate router root, staff, scan, activity, camera, and scope checks")
     finally:
         DB.checkers.delete_many({"id": {"$exists": True}, "email": staff_email})
+        if staff_id:
+            DB.audit_logs.delete_many({"action": "gate.staff_assigned", "entity_id": staff_id})
         DB.tickets.delete_many({"id": ticket_id})
         DB.events.delete_many({"id": event_id})
 

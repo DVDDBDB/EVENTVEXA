@@ -1,0 +1,29 @@
+{
+  "summary": "Backend-only local test (http://localhost:8001/api) of the new /api/gate router. Production was NOT called. server.py imports routes_gate (line 23) and includes it in api_router (loop lines 34-40). New pytest suite test_gate_routes.py: 14/14 passed. Covered: GET /api/gate/ 200 with 5-route list; staff assignment auth (customer 403, unauth 401, organizer->foreign event 404, unknown checkpoint 400, short PIN 400, empty event_ids 422); assign+list succeeds and no PIN in either response; staff checker QR scan (EVENTVEXA|CODE payload) -> checked_in, then manual scan of same code (lower-case) -> already_checked_in, DB has exactly 1 scan; activity returns exactly 1 canonical scan; camera test -> camera_ready (unassigned checkpoint 403, bogus 400); checker scanning unassigned event 403, unassigned checkpoint 403, missing code 400, unknown ticket 404, organizer token 403, no token 401, activity on unassigned event 403; existing /api/checkin login(staff+event kiosk+bad PIN 401)/context/scan(idempotent)/stats still work. Fixture cleanup verified: event/ticket/checker counts identical before and after (events 13, tickets 5, checkers 1 = seed 'Gate Team A' only).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/gate (no trailing slash)", "issue": "Returns 307 redirect to /api/gate/ built from the request scheme (locally http://localhost:8001/api/gate/). Behind a TLS-terminating proxy without --proxy-headers this may redirect to http://. Only /api/gate/ is a hard 200. Consider also registering '/gate' or verifying prod redirect scheme."},
+      {"endpoint": "POST /api/gate/staff", "issue": "No uniqueness check on staff email; /checkin/login finds by email+pin, so two checkers with same email+PIN (e.g., across organizers) would log in to an arbitrary one. Same pre-existing pattern as /organizer/checkers."},
+      {"endpoint": "DB audit_logs", "issue": "One leftover audit_logs entry {action:'gate.staff_assigned', entity_id:'chk_1836ff06562f4d5a81b335201760cde5', created 11:01:42} from main agent's verify_gate_routes.py run (its finally block does not clean audit_logs). Checker/event/ticket fixtures were cleaned. auth.login audit rows from test logins also remain (normal behaviour)."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_gate_routes.py", "/app/backend/tests/verify_gate_routes.py", "/app/test_reports/pytest/pytest_gate_results.xml"],
+  "action_items": [
+    "Optional: delete leftover audit_logs row with entity_id chk_1836ff06562f4d5a81b335201760cde5 and add audit_logs cleanup to verify_gate_routes.py finally block",
+    "Optional: after redeploy, verify https://eventvexa.com/api/gate/ returns 200 (and that /api/gate redirect keeps https)"
+  ],
+  "critical_code_review_comments": [
+    "routes_gate.py: email field is plain str (not EmailStr) and staff PIN is stored plaintext - consistent with existing checker model but weak; consider hashing PINs.",
+    "routes_gate.py /gate/activity loads up to 2000 checked-in tickets into memory per request; fine for MVP, use aggregation/limit for large events.",
+    "Checker JWT embeds event_ids/checkpoint_ids at login; deactivating/reassigning staff does not affect already-issued tokens (pre-existing behaviour).",
+    "gate/scan/qr and gate/scan/manual are identical implementations (acceptable, minor DRY)."
+  ],
+  "updated_files": ["/app/backend/tests/test_gate_routes.py"],
+  "success_rate": {"backend": "100%", "frontend": "N/A (skipped as requested)"},
+  "seed_data_creation": "None persisted. Temporary events/tickets/checker created via pymongo with TEST_ ids and removed in fixture teardown (plus the run's audit entry).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `cd /app/backend && python -m pytest tests/test_gate_routes.py -v` (local API, self-cleaning). Production was not called by this agent. Seeded checker checker@eventra.example remains untouched."
+}
