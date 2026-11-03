@@ -1,0 +1,34 @@
+{
+  "summary": "Re-tested the 4 iteration-17 fixes. All of them work. Backend: 23/23 pytest tests pass (8 new in test_otp_hardening_iter18.py plus 15 existing). The main agent's verify_production_otp_delivery.py also passes. Confirmed: (1) Register, mobile signup and organizer onboarding store only a 64-char SHA-256 code_hash with no raw 'code' field, and the sent code never appears in the DB doc. Server-side verify works for email, mobile login and password reset. Wrong codes increment attempts. Legacy raw records still verify. (2) When the SMS fails, mobile signup returns 502 with the exact message and creates no user. A retry sends again, creates exactly 1 user, and the OTP verifies. Over the public URL a short number returns 502, no user is created, and the retry is 502 again rather than 400. (3) Password-reset resend returns the same {message, cooldown} body with 200 for an unregistered email, a registered email, during cooldown (no resend), at the resend limit, when the provider returns None, and when the provider raises. Public HTTP for an unknown email gives the same shape. (4) Playwright with intercepted text/html 502 responses: web mobile signup shows 'Unable to send OTP SMS. Please try again.' and email register shows 'Unable to send OTP email. Please try again.'. A real public 502 (JSON this time) also shows the safe SMS toast. The OTP screen and register page show no demo/simulated/dev wording and no 6-digit code. The static scan is clean. Mobile apiErr was tested in Node and returns the same mapping as web. No real email or SMS was sent; all fixtures were cleaned. New problem: apiErr maps every 502 in the app to an OTP message.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "db.otps (legacy data)", "issue": "56 legacy OTP docs still hold a raw 'code' field. 13 are used=false and 1 had not expired at test time. The new code never writes raw codes. Purge or expire legacy records so the transition fallback can eventually be removed."},
+      {"endpoint": "POST /api/auth/resend-otp (password_reset)", "issue": "Inconsistent with forgot-password: resend sends a reset OTP to Google-only users (password_hash=None), while forgot-password skips them. The response is the same either way, so nothing leaks, but the behavior differs. Minor timing difference: registered emails await the provider, unknown emails return instantly."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "apiErr (web /app/frontend/src/lib/api.js and Expo /app/mobile/src/api/client.js)", "issue": "Any HTTP 502 from any endpoint becomes an OTP message. Non-SMS URLs get 'Unable to send OTP email. Please try again.' Backend 502 sources outside OTP: routes_media upload ('Upload failed...'), routes_tutorial narration, and any ingress 502 while the backend restarts. Verified in Node: /media/upload, /admin/tutorial/narration and /auth/msg91/verify all return the OTP-email text. Affects EventEditor and AdminTutorial (web) and BookingScreen/PaymentWebView/OrgEventEditor (mobile).", "selector": "[data-sonner-toast]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_otp_hardening_iter18.py", "/app/backend/tests/test_otp_production_delivery.py", "/app/backend/tests/verify_production_otp_delivery.py", "/app/test_reports/pytest/iter18.xml"],
+  "action_items": [
+    "Limit the apiErr 502 override to OTP-sending endpoints only: /auth/register, /auth/resend-otp, /auth/login (unverified resend), /auth/forgot-password, /auth/change-contact/request, /auth/mobile/request, /auth/mobile/signup, /organizer/onboarding/mobile/request. Other 502s should use the JSON detail if present, otherwise a generic 'Service temporarily unavailable. Please try again.' Apply to both web and Expo.",
+    "Optional: expire or purge legacy raw-code OTP records in db.otps."
+  ],
+  "critical_code_review_comments": [
+    "apiErr's 502 mapping is too broad (see ui_bugs).",
+    "AuthPage doMsg91 does not use apiErr; an HTML 502 from /auth/msg91/verify would show the axios message 'Request failed with status code 502'. Minor.",
+    "_issue_sms_otp looks up the OTP id again by code_hash after a failure. This works, but returning the id from _issue_otp would be simpler."
+  ],
+  "updated_files": ["/app/backend/tests/test_otp_hardening_iter18.py"],
+  "success_rate": {"backend": "100% (23/23)", "frontend": "100% of requested OTP flows; 1 new medium issue in shared apiErr"},
+  "test_credentials": "Read /app/memory/test_credentials.md; no login was needed (in-process fixtures).",
+  "seed_data_creation": "None persisted; all TEST_/otpqa18 users and OTPs, plus the +91123456 OTP docs from the UI run, were deleted.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && pytest tests/test_otp_hardening_iter18.py tests/test_otp_production_delivery.py. Short numbers such as +1xxxxxx or +91123456 trigger SMS failure without calling MSG91. Public 502s may come back as JSON or as Cloudflare HTML, so intercept with Playwright to test HTML."
+}

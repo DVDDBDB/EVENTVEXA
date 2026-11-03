@@ -156,7 +156,7 @@ export default function AuthPage() {
       toast.success("Logged in!");
       routeAfterAuth(u);
     } catch (e) {
-      toast.error(e?.response?.data?.detail || e?.message || "Mobile OTP login failed. Please try again.");
+      toast.error(apiErr(e));
     } finally { setLoading(false); }
   };
 

@@ -15,6 +15,19 @@ export function apiErr(e) {
   if (e?.response?.status === 502) {
     const url = e?.config?.url || "";
     const data = typeof e?.config?.data === "string" ? e.config.data : "";
+    const isOtpDelivery = url.includes("/auth/register")
+      || url.includes("/auth/resend-otp")
+      || url.includes("/auth/login")
+      || url.includes("/auth/forgot-password")
+      || url.includes("/auth/change-contact/request")
+      || url.includes("/auth/mobile/request")
+      || url.includes("/auth/mobile/signup")
+      || url.includes("/organizer/onboarding/mobile/request");
+    if (!isOtpDelivery) {
+      const detail = e?.response?.data?.detail;
+      if (detail) return typeof detail === "string" ? detail : JSON.stringify(detail);
+      return "Service temporarily unavailable. Please try again.";
+    }
     const isSms = url.includes("/mobile/")
       || url.includes("/organizer/onboarding/mobile")
       || data.includes('"field":"mobile"');
