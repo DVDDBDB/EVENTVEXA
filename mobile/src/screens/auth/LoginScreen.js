@@ -20,7 +20,7 @@ export default function LoginScreen({ navigation }) {
     catch (e) {
       const d = e?.response?.data?.detail;
       if (d && typeof d === "object" && d.reason === "unverified") {
-        navigation.navigate("Otp", { email: d.email || email.trim(), devOtp: d.dev_otp, info: "Please verify your email. A code was sent." });
+        navigation.navigate("Otp", { email: d.email || email.trim(), info: "Please verify your email. A code was sent." });
         return;
       }
       setErr(apiErr(e));

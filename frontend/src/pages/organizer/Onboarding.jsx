@@ -28,7 +28,6 @@ export default function Onboarding() {
   const [mobile, setMobile] = useState("");
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
-  const [devOtp, setDevOtp] = useState("");
 
   const load = async () => {
     const [p, po, ag] = await Promise.all([
@@ -44,7 +43,7 @@ export default function Onboarding() {
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
 
   const sendOtp = async () => {
-    try { const { data } = await api.post("/organizer/onboarding/mobile/request", { mobile }); setOtpSent(true); setDevOtp(data.dev_otp); toast.success(data.message); }
+    try { const { data } = await api.post("/organizer/onboarding/mobile/request", { mobile }); setOtpSent(true); toast.success(data.message); }
     catch (e) { toast.error(apiErr(e)); }
   };
   const verifyOtp = async () => {
@@ -131,7 +130,6 @@ export default function Onboarding() {
                 </>
               )}
             </div>
-            {otpSent && devOtp && <p className="text-xs text-muted-foreground" data-testid="dev-otp-hint">Demo OTP: <span className="font-mono font-semibold">{devOtp}</span></p>}
           </div>
         )}
       </Section>

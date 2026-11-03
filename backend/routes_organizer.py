@@ -157,12 +157,12 @@ class OrgMobileVerify(BaseModel):
 
 @router.post("/organizer/onboarding/mobile/request")
 async def onboarding_mobile_request(body: OrgMobileReq, user=Depends(require_roles("organizer"))):
-    from routes_auth import _issue_otp
+    from routes_auth import _issue_sms_otp
     mobile = _norm_mobile(body.mobile)
     if not (mobile.startswith("+91") and len(mobile) == 13 and mobile[1:].isdigit()):
         raise HTTPException(400, "Enter a valid Indian mobile number with the +91 country code (e.g. +919876543210).")
-    code = await _issue_otp(mobile, "org_onboarding", "sms", user.get("name"))
-    return {"message": "A one-time code was sent to your mobile (simulated).", "dev_otp": code}
+    await _issue_sms_otp(mobile, "org_onboarding", user.get("name"))
+    return {"message": "A one-time code was sent to your mobile."}
 
 
 @router.post("/organizer/onboarding/mobile/verify")

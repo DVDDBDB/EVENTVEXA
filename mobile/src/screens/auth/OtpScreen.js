@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import { useAuth } from "../../context/AuthContext";
 import { Button, Input, H1, Muted, Overline, Screen } from "../../components/ui";
 import { apiErr } from "../../api/client";
-import { colors, spacing, font, radius } from "../../theme";
+import { colors, spacing, font } from "../../theme";
 
 export default function OtpScreen({ route }) {
   const email = route.params?.email;
@@ -12,8 +12,7 @@ export default function OtpScreen({ route }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [info, setInfo] = useState(route.params?.info || "");
-  const [devOtp, setDevOtp] = useState(route.params?.devOtp || "");
-  const [cooldown, setCooldown] = useState(route.params?.devOtp ? 30 : 0);
+  const [cooldown, setCooldown] = useState(30);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -33,7 +32,6 @@ export default function OtpScreen({ route }) {
     setErr(""); setInfo("");
     try {
       const data = await resendOtp(email);
-      setDevOtp(data?.dev_otp || "");
       setCooldown(data?.cooldown || 30);
       setInfo("A new code was sent to your email.");
     } catch (e) { setErr(apiErr(e)); }
@@ -46,13 +44,6 @@ export default function OtpScreen({ route }) {
       <Muted style={{ marginBottom: 16 }}>We sent a 6-digit code to {email}.</Muted>
 
       {info ? <View style={styles.infoBox}><Text style={styles.infoTxt}>{info}</Text></View> : null}
-      {devOtp ? (
-        <View style={styles.devBox} testID="otp-dev-hint">
-          <Text style={styles.devLabel}>Demo OTP</Text>
-          <Text style={styles.devCode}>{devOtp}</Text>
-          <Text style={styles.devSub}>Also sent to your email. (Shown for demo/testing.)</Text>
-        </View>
-      ) : null}
       {err ? <View style={styles.errBox}><Text style={styles.errTxt}>{err}</Text></View> : null}
 
       <Input testID="otp-input" icon="key-outline" placeholder="6-digit code" value={otp} onChangeText={setOtp} keyboardType="number-pad" />
@@ -72,8 +63,4 @@ const styles = StyleSheet.create({
   errTxt: { color: colors.danger, fontSize: font.small },
   infoBox: { backgroundColor: colors.primary + "1A", borderRadius: 12, padding: 12, marginBottom: 12 },
   infoTxt: { color: colors.primary, fontSize: font.small, fontWeight: "600" },
-  devBox: { borderWidth: 1, borderColor: colors.primary + "55", backgroundColor: colors.primary + "12", borderRadius: radius.md, padding: 12, marginBottom: 14 },
-  devLabel: { color: colors.primary, fontSize: font.tiny, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1 },
-  devCode: { color: colors.text, fontSize: 24, fontWeight: "800", letterSpacing: 4, marginTop: 2 },
-  devSub: { color: colors.muted, fontSize: font.tiny, marginTop: 2 },
 });

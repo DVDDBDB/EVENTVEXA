@@ -107,10 +107,9 @@ function ChangeContact({ field, onDone }) {
   const [step, setStep] = useState(1);
   const [value, setValue] = useState("");
   const [otp, setOtp] = useState("");
-  const [dev, setDev] = useState("");
 
   const request = async () => {
-    try { const { data } = await api.post("/auth/change-contact/request", { field, value }); setDev(data.dev_otp || ""); setStep(2); toast.success("Code sent."); }
+    try { const { data } = await api.post("/auth/change-contact/request", { field, value }); setStep(2); toast.success(data.message); }
     catch (e) { toast.error(apiErr(e)); }
   };
   const verify = async () => {
@@ -132,7 +131,6 @@ function ChangeContact({ field, onDone }) {
           </div>
         ) : (
           <div className="space-y-3">
-            {dev && <div className="rounded-lg border border-primary/30 bg-primary/5 p-2 text-sm">Demo OTP: <span className="font-mono">{dev}</span></div>}
             <Label>Verification code</Label>
             <Input value={otp} onChange={(e) => setOtp(e.target.value)} className="font-mono tracking-widest" data-testid={`verify-${field}-otp`} />
             <DialogFooter><Button onClick={verify} className="w-full rounded-full">Verify & save</Button></DialogFooter>

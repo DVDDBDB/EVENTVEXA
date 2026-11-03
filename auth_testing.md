@@ -1,4 +1,4 @@
-# Auth Testing Playbook (Eventra)
+# Auth Testing Playbook (EventVexa)
 
 Eventra uses JWT Bearer token auth (email+password with email OTP verification) plus Emergent Google Auth.
 Tokens are returned in the response body (not httpOnly cookies) and sent via `Authorization: Bearer <token>`.
@@ -16,10 +16,12 @@ TOKEN=$(curl -s -X POST "$API/api/auth/login" -H "Content-Type: application/json
 curl -s "$API/api/auth/me" -H "Authorization: Bearer $TOKEN"
 ```
 
-## OTP signup flow
-- POST /api/auth/register returns `dev_otp` in JSON (demo). Use it in POST /api/auth/verify-email-otp to activate and receive a token.
-- Unverified login returns 403 with detail.reason == "unverified" and a fresh dev_otp.
+## Production OTP flow
+- Email OTPs are delivered through the configured Resend service. Registration, resend, password reset, and email-change responses never include an OTP.
+- SMS OTPs are delivered through configured MSG91. Mobile login, signup, contact changes, and organizer onboarding return `502` when SMS delivery fails and never include an OTP.
+- OTP values remain server-side in the `otps` collection for expiry and verification only. Use a controlled inbox or device for end-to-end delivery checks.
 
 ## Notes
-- SMS/WhatsApp OTPs are SIMULATED and logged; email OTPs are real (Resend) and also returned as dev_otp for testing.
+- Do not inspect, log, or render OTP values in client applications or test output.
+- The backend regression suite mocks providers only to verify response contracts and delivery-failure handling; it does not send to uncontrolled addresses or phone numbers.
 - Google auth: POST /api/auth/google {session_id} — requires a real Emergent session_id from the OAuth redirect.

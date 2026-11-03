@@ -12,7 +12,7 @@ import httpx
 logger = logging.getLogger("eventra.auth")
 
 from core import (db, gen_id, now, now_iso, get_config, get_current_user, create_token,
-                  hash_password, verify_password, audit_log, notify, clean, gen_otp)
+                  hash_password, verify_password, audit_log, clean, gen_otp)
 from email_service import send_otp_email, send_generic_email
 
 router = APIRouter()
@@ -86,17 +86,51 @@ async def _issue_otp(identifier, purpose, channel, name="", email=None, send=Tru
     await db.otps.update_many({"identifier": identifier, "purpose": purpose, "used": False},
                               {"$set": {"used": True}})
     exp = now().timestamp() + cfg["otp"]["expiry_minutes"] * 60
+    otp_id = gen_id()
     await db.otps.insert_one({
-        "id": gen_id(), "identifier": identifier, "purpose": purpose, "channel": channel,
+        "id": otp_id, "identifier": identifier, "purpose": purpose, "channel": channel,
         "code": code, "attempts": 0, "used": False, "resend_count": 0,
         "created_at": now_iso(), "expires_ts": exp, "last_sent_ts": now().timestamp(),
     })
     if send:
         if channel == "email" and email:
-            await send_otp_email(email, name, code, purpose.replace("_", " "))
-        else:
-            await notify(identifier, channel, purpose, "Your verification code", f"Your {purpose} OTP is {code}")
+            sent = await send_otp_email(email, name, code, purpose.replace("_", " "))
+            if not sent:
+                await _mark_otp_delivery_failed(otp_id)
+                raise HTTPException(502, "Unable to send OTP email. Please try again.")
+        elif channel == "sms":
+            sent = await send_sms_otp(identifier, code)
+            if not sent:
+                await _mark_otp_delivery_failed(otp_id)
+                raise HTTPException(502, "Unable to send OTP SMS. Please try again.")
     return code
+
+
+async def _mark_otp_delivery_failed(otp_id):
+    await db.otps.update_one(
+        {"id": otp_id},
+        {
+            "$set": {
+                "used": True,
+                "delivery_status": "failed",
+                "last_sent_ts": 0,
+            }
+        },
+    )
+
+
+async def _issue_sms_otp(mobile, purpose, name=""):
+    code = await _issue_otp(mobile, purpose, "sms", name, send=False)
+    if await send_sms_otp(mobile, code):
+        return code
+    otp = await db.otps.find_one(
+        {"identifier": mobile, "purpose": purpose, "code": code},
+        {"_id": 0, "id": 1},
+        sort=[("created_at", -1)],
+    )
+    if otp:
+        await _mark_otp_delivery_failed(otp["id"])
+    raise HTTPException(502, "Unable to send OTP SMS. Please try again.")
 
 
 async def _verify_otp(identifier, purpose, code):
@@ -145,13 +179,13 @@ async def register(body: RegisterBody):
         await db.users.update_one({"id": uid}, {"$set": doc})
     else:
         await db.users.insert_one(doc)
-    # Create the OTP record first; delivering the email must never fail registration.
-    code = await _issue_otp(email, "email_verify", "email", doc["name"], email=email, send=False)
-    try:
-        await send_otp_email(email, doc["name"], code, "email verify")
-    except Exception:
-        logger.error("Registration OTP email delivery failed for %s (account still created)", email)
-    return {"user_id": uid, "email": email, "role": body.role, "message": "OTP sent to your email.", "dev_otp": code}
+    await _issue_otp(email, "email_verify", "email", doc["name"], email=email)
+    return {
+        "user_id": uid,
+        "email": email,
+        "role": body.role,
+        "message": "OTP sent to your email.",
+    }
 
 
 @router.post("/auth/verify-email-otp")
@@ -216,7 +250,10 @@ async def resend_otp(body: ResendBody):
             "message": "If an account exists, a reset code has been sent.",
             "cooldown": cfg["otp"]["resend_cooldown_seconds"],
         }
-    return {"message": "OTP resent.", "dev_otp": code, "cooldown": cfg["otp"]["resend_cooldown_seconds"]}
+    return {
+        "message": "OTP sent to your email.",
+        "cooldown": cfg["otp"]["resend_cooldown_seconds"],
+    }
 
 
 @router.post("/auth/login")
@@ -238,9 +275,15 @@ async def login(body: LoginBody, request: Request):
     if user.get("status") == "blocked":
         raise HTTPException(403, "Your account has been blocked. Contact support.")
     if user.get("status") == "pending_verification" or not user.get("email_verified"):
-        code = await _issue_otp(email, "email_verify", "email", user.get("name"), email=email)
-        raise HTTPException(403, detail={"reason": "unverified", "email": email, "dev_otp": code,
-                                         "message": "Please verify your email. We sent a new code."})
+        await _issue_otp(email, "email_verify", "email", user.get("name"), email=email)
+        raise HTTPException(
+            403,
+            detail={
+                "reason": "unverified",
+                "email": email,
+                "message": "Please verify your email. We sent a new code.",
+            },
+        )
     await db.login_attempts.delete_one({"identifier": ident})
     await audit_log(user["id"], "auth.login", "user", user["id"])
     token = create_token(user["id"], user["role"], email)
@@ -601,21 +644,17 @@ async def change_contact_request(body: ChangeContactReq, user=Depends(get_curren
         dup = await db.users.find_one({"email": value, "id": {"$ne": user["id"]}})
         if dup:
             raise HTTPException(400, "This email is already in use.")
+        await _issue_otp(value, "change_email", "email", user.get("name"), email=value)
         await db.users.update_one({"id": user["id"]}, {"$set": {"pending_email": value}})
-        code = await _issue_otp(value, "change_email", "email", user.get("name"), email=value)
-        return {"message": "Verification code sent to your new email.", "dev_otp": code}
+        return {"message": "Verification code sent to your new email."}
     # mobile → send a real SMS OTP via MSG91
     dupm = await db.users.find_one({"mobile": {"$in": _norm_mobile_candidates(value)},
                                     "id": {"$ne": user["id"]}})
     if dupm:
         raise HTTPException(400, "This mobile number is already in use.")
+    await _issue_sms_otp(value, "change_mobile", user.get("name"))
     await db.users.update_one({"id": user["id"]}, {"$set": {"pending_mobile": value}})
-    code = await _issue_otp(value, "change_mobile", "sms", user.get("name"), send=False)
-    sent = await send_sms_otp(value, code)
-    if sent:
-        return {"message": "A verification code has been sent via SMS to your new mobile number."}
-    return {"message": "Verification code generated (SMS delivery is currently unavailable).",
-            "dev_otp": code}
+    return {"message": "A verification code was sent via SMS to your new mobile number."}
 
 
 @router.post("/auth/change-contact/verify")
@@ -631,7 +670,7 @@ async def change_contact_verify(body: ChangeContactVerify, user=Depends(get_curr
     return {"message": f"Your {body.field} has been updated.", "value": new_val}
 
 
-# ---------------- Mobile OTP (passwordless) login — SIMULATED SMS ----------------
+# ---------------- Mobile OTP (passwordless) login — MSG91 SMS ----------------
 class MobileReqBody(BaseModel):
     mobile: str
 
@@ -659,9 +698,11 @@ async def mobile_login_request(body: MobileReqBody):
     last = await db.otps.find_one({"identifier": mobile, "purpose": "mobile_login"}, sort=[("created_at", -1)])
     if last and now().timestamp() - last.get("last_sent_ts", 0) < cfg["otp"]["resend_cooldown_seconds"]:
         raise HTTPException(429, "Please wait a few seconds before requesting another code.")
-    code = await _issue_otp(mobile, "mobile_login", "sms", user.get("name"))
-    return {"message": "A one-time code was sent via SMS (simulated).", "dev_otp": code,
-            "cooldown": cfg["otp"]["resend_cooldown_seconds"]}
+    await _issue_sms_otp(mobile, "mobile_login", user.get("name"))
+    return {
+        "message": "A one-time code was sent via SMS.",
+        "cooldown": cfg["otp"]["resend_cooldown_seconds"],
+    }
 
 
 @router.post("/auth/mobile/verify")
@@ -705,5 +746,8 @@ async def mobile_signup(body: MobileSignupBody):
             "created_at": now_iso(), "updated_at": now_iso()}
     await db.users.insert_one(user)
     await audit_log(user["id"], "auth.mobile_signup", "user", user["id"])
-    code = await _issue_otp(mobile, "mobile_login", "sms", name)
-    return {"message": "Account created. Enter the OTP sent to your mobile (simulated).", "dev_otp": code}
+    await _issue_sms_otp(mobile, "mobile_login", name)
+    return {
+        "user_id": user["id"],
+        "message": "Account created. Enter the OTP sent to your mobile.",
+    }

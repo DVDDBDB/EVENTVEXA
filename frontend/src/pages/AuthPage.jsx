@@ -32,7 +32,6 @@ export default function AuthPage() {
   const [regMethod, setRegMethod] = useState("email"); // email | mobile
   const [form, setForm] = useState({ email: "", password: "", otp: "", first_name: "", last_name: "", new_password: "", name: "", mobileNum: "", mobile: "", code: "+91" });
   const [loading, setLoading] = useState(false);
-  const [devOtp, setDevOtp] = useState("");
   const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
@@ -62,7 +61,7 @@ export default function AuthPage() {
     } catch (e) {
       const d = e?.response?.data?.detail;
       if (d && d.reason === "unverified") {
-        setDevOtp(d.dev_otp || ""); setMode("otp"); setCooldown(30);
+        setMode("otp"); setCooldown(30);
         toast.info("Please verify your email. A code was sent.");
       } else toast.error(apiErr(e));
     } finally { setLoading(false); }
@@ -72,8 +71,8 @@ export default function AuthPage() {
     if (regMethod === "mobile") return doMobileSignup();
     setLoading(true);
     try {
-      const data = await register({ email: form.email, password: form.password, role });
-      setDevOtp(data.dev_otp || ""); setMode("otp"); setCooldown(30);
+      await register({ email: form.email, password: form.password, role });
+      setMode("otp"); setCooldown(30);
       toast.success("OTP sent to your email.");
     } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
   };
@@ -91,7 +90,6 @@ export default function AuthPage() {
     try {
       const purpose = mode === "reset" ? "password_reset" : "email_verify";
       const { data } = await api.post("/auth/resend-otp", { email: form.email, purpose });
-      setDevOtp(mode === "reset" ? "" : (data.dev_otp || ""));
       setCooldown(data.cooldown || 30);
       toast.success("New code sent.");
     } catch (e) { toast.error(apiErr(e)); }
@@ -109,7 +107,6 @@ export default function AuthPage() {
     setLoading(true);
     try {
       await api.post("/auth/forgot-password", { email: form.email });
-      setDevOtp("");
       setMode("reset");
       toast.success("Reset code sent (if the account exists).");
     } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
@@ -129,8 +126,8 @@ export default function AuthPage() {
     setLoading(true);
     try {
       const { data } = await api.post("/auth/mobile/request", { mobile });
-      setForm((f) => ({ ...f, mobile })); setDevOtp(data.dev_otp || ""); setMode("mobile-otp"); setCooldown(data.cooldown || 30);
-      toast.success("OTP sent to your mobile (simulated).");
+      setForm((f) => ({ ...f, mobile })); setMode("mobile-otp"); setCooldown(data.cooldown || 30);
+      toast.success(data.message);
     } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
   };
 
@@ -140,8 +137,8 @@ export default function AuthPage() {
     setLoading(true);
     try {
       const data = await mobileSignup(mobile, form.name.trim(), role);
-      setForm((f) => ({ ...f, mobile })); setDevOtp(data.dev_otp || ""); setMode("mobile-otp"); setCooldown(30);
-      toast.success("Account created. Enter the code sent to your mobile.");
+      setForm((f) => ({ ...f, mobile })); setMode("mobile-otp"); setCooldown(30);
+      toast.success(data.message);
     } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
   };
 
@@ -246,13 +243,6 @@ export default function AuthPage() {
             </>
           )}
 
-          {devOtp && ["otp", "mobile-otp"].includes(mode) && (
-            <div className="mt-5 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm" data-testid="dev-otp-hint">
-              <span className="font-semibold text-primary">Demo OTP:</span> <span className="font-mono text-lg tracking-widest">{devOtp}</span>
-              <div className="text-xs text-muted-foreground mt-0.5">Also sent to you. (Shown for demo/testing.)</div>
-            </div>
-          )}
-
           <div className="mt-6 space-y-4">
             {mode === "register" && regMethod === "mobile" && (
               <div>
@@ -274,7 +264,7 @@ export default function AuthPage() {
                     <Input data-testid="mobile-input" value={form.mobileNum} onChange={set("mobileNum")} placeholder="98xxxxxxxx" className="pl-10 h-11" />
                   </div>
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">We'll send a one-time code via SMS (simulated for demo).</p>
+                <p className="text-xs text-muted-foreground mt-1">We'll send a one-time code via SMS.</p>
               </div>
             )}
 
