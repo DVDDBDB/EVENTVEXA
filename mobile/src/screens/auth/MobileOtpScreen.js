@@ -1,83 +1,133 @@
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
-import { WebView } from "react-native-webview";
 import { useAuth } from "../../context/AuthContext";
-import { Button, Input, H1, Muted, Overline, Screen, Loading } from "../../components/ui";
+import { Button, Input, H1, Muted, Overline, Screen } from "../../components/ui";
 import { apiErr } from "../../api/client";
-import { MSG91_WIDGET_ID, MSG91_WIDGET_TOKEN } from "../../config";
 import { colors, spacing, font } from "../../theme";
 
-function widgetHtml(identifier) {
-  const wid = JSON.stringify(String(MSG91_WIDGET_ID || ""));
-  const tok = JSON.stringify(String(MSG91_WIDGET_TOKEN || ""));
-  const phone = JSON.stringify(String(identifier || ""));
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <style>html,body{margin:0;background:#0A0A0B;color:#fff;font-family:sans-serif}#msg91-widget{padding:8px}</style></head>
-  <body><div id="msg91-widget"></div>
-  <script>
-    var send=function(m){ if(window.ReactNativeWebView){window.ReactNativeWebView.postMessage(JSON.stringify(m));} };
-    var getToken=function(v){ if(!v||typeof v!=='object')return null; var ks=['access_token','access-token','accessToken']; for(var i=0;i<ks.length;i++){ if(typeof v[ks[i]]==='string'&&v[ks[i]])return v[ks[i]]; } for(var k in v){ var n=getToken(v[k]); if(n)return n; } return null; };
-    var configuration={ widgetId:${wid}, tokenAuth:${tok}, identifier:${phone}, exposeMethods:false,
-      success:function(data){ var t=getToken(data); if(t){send({type:'MSG91_SUCCESS',access_token:t});} else {send({type:'MSG91_ERROR',error:'No access token in response'});} },
-      failure:function(err){ send({type:'MSG91_ERROR',error:'OTP verification failed'}); } };
-  </script>
-  <script src="https://verify.msg91.com/otp-provider.js" onload="initSendOTP(configuration)"></script>
-  </body></html>`;
+function normalizeIndianMobile(value) {
+  let digits = String(value || "").replace(/\D/g, "");
+  if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
+  return digits.length === 10 ? `+91${digits}` : null;
 }
 
 export default function MobileOtpScreen() {
-  const { msg91Verify } = useAuth();
-  const [phone, setPhone] = useState("");
-  const [showWidget, setShowWidget] = useState(false);
+  const { mobileRequest, mobileVerify } = useAuth();
+  const [phoneInput, setPhoneInput] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [otp, setOtp] = useState("");
+  const [step, setStep] = useState("phone");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [cooldown, setCooldown] = useState(0);
 
-  const html = useMemo(() => widgetHtml(phone.replace(/^\+/, "").replace(/\D/g, "")), [phone, showWidget]);
+  useEffect(() => {
+    if (!cooldown) return undefined;
+    const timer = setInterval(() => setCooldown((value) => Math.max(0, value - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
 
-  const verify = async (token) => {
-    setBusy(true); setErr("");
-    try { await msg91Verify(token); }
-    catch (e) { setErr(apiErr(e)); setShowWidget(false); }
-    finally { setBusy(false); }
-  };
-
-  const onMessage = (e) => {
+  const requestOtp = async (isResend = false) => {
+    const normalized = mobile || normalizeIndianMobile(phoneInput);
+    if (!normalized) {
+      setErr("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    setBusy(true);
+    setErr("");
     try {
-      const m = JSON.parse(e.nativeEvent.data);
-      if (m.type === "MSG91_SUCCESS" && m.access_token) verify(m.access_token);
-      else if (m.type === "MSG91_ERROR") { setErr(m.error || "OTP failed"); setShowWidget(false); }
-    } catch {}
+      const data = await mobileRequest(normalized);
+      setMobile(normalized);
+      setPhoneInput(normalized);
+      setOtp("");
+      setStep("otp");
+      setCooldown(data.cooldown || 30);
+      if (isResend) setErr("");
+    } catch (error) {
+      setErr(apiErr(error));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  if (busy) return <Screen><Loading label="Signing you in…" /></Screen>;
-
-  if (showWidget) {
-    return (
-      <Screen edges={["top", "left", "right", "bottom"]} style={{ padding: 0, flex: 1 }}>
-        <WebView
-          originWhitelist={["*"]}
-          source={{ html }}
-          onMessage={onMessage}
-          javaScriptEnabled
-          domStorageEnabled
-          incognito
-          startInLoadingState
-          renderLoading={() => <Loading />}
-          style={{ backgroundColor: colors.bg }}
-        />
-        <Button title="Cancel" variant="ghost" onPress={() => setShowWidget(false)} style={{ margin: 12 }} />
-      </Screen>
-    );
-  }
+  const verifyOtp = async () => {
+    if (otp.trim().length < 4) {
+      setErr("Enter the OTP sent to your mobile.");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      await mobileVerify(mobile, otp.trim());
+    } catch (error) {
+      setErr(apiErr(error));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <Screen style={{ paddingTop: spacing(14) }}>
+    <Screen scroll style={{ paddingTop: spacing(14) }}>
       <Overline>Mobile OTP</Overline>
       <H1 style={{ marginTop: 6, marginBottom: 8 }}>Sign in with your phone</H1>
-      <Muted style={{ marginBottom: 20 }}>Enter your registered mobile number to receive an OTP via SMS.</Muted>
+      <Muted style={{ marginBottom: 20 }}>
+        {step === "phone"
+          ? "Enter your registered Indian mobile number to receive an OTP via SMS."
+          : `Enter the code sent to ${mobile}.`}
+      </Muted>
       {err ? <View style={styles.errBox}><Text style={styles.errTxt}>{err}</Text></View> : null}
-      <Input testID="mobile-input" icon="call-outline" placeholder="+91 98765 43210" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
-      <Button testID="mobile-send" title="Send OTP" onPress={() => { setErr(""); setShowWidget(true); }} disabled={phone.replace(/\D/g, "").length < 10} style={{ marginTop: 18 }} />
+      {step === "phone" ? (
+        <>
+          <Input
+            testID="mobile-input"
+            icon="call-outline"
+            placeholder="+91 98765 43210"
+            value={phoneInput}
+            onChangeText={setPhoneInput}
+            keyboardType="phone-pad"
+          />
+          <Button
+            testID="mobile-request-otp"
+            title="Send OTP"
+            onPress={() => requestOtp()}
+            loading={busy}
+            style={{ marginTop: 18 }}
+          />
+        </>
+      ) : (
+        <>
+          <Input
+            testID="mobile-otp-input"
+            icon="keypad-outline"
+            placeholder="Enter OTP"
+            value={otp}
+            onChangeText={setOtp}
+            keyboardType="number-pad"
+          />
+          <Button
+            testID="mobile-verify-otp"
+            title="Verify OTP"
+            onPress={verifyOtp}
+            loading={busy}
+            style={{ marginTop: 18 }}
+          />
+          <Button
+            testID="mobile-resend-otp"
+            title={cooldown ? `Resend OTP in ${cooldown}s` : "Resend OTP"}
+            variant="outline"
+            onPress={() => requestOtp(true)}
+            disabled={busy || cooldown > 0}
+            style={{ marginTop: 12 }}
+          />
+          <Button
+            testID="mobile-edit-number"
+            title="Use a different number"
+            variant="ghost"
+            onPress={() => { setStep("phone"); setOtp(""); setErr(""); }}
+            style={{ marginTop: 8 }}
+          />
+        </>
+      )}
     </Screen>
   );
 }

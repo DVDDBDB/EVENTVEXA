@@ -18,7 +18,7 @@
       "bundleIdentifier": "com.eventra.mobile"
     },
     "android": {
-      "package": "com.eventra.mobile",
+      "package": "com.emergent.tickerphoneapp.a3laqn",
       "adaptiveIcon": {
         "backgroundColor": "#16142E",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -34,9 +34,7 @@
       "expo-notifications"
     ],
     "extra": {
-      "apiUrl": "https://eventverse.raybotixdigital.online",
-      "msg91WidgetId": "366873697335353338303238",
-      "msg91WidgetToken": "562133TjrGsoRa6a857558P1",
+      "apiUrl": "https://eventvexa.com",
       "googleClientId": "40709551994-f90pnscogjp8c36blch1to98h90q03ju.apps.googleusercontent.com",
       "googleAndroidClientId": "40709551994-5pg27a68fknsnig9p4d4lniubqndiaan.apps.googleusercontent.com",
       "googleIosClientId": ""
