@@ -24,12 +24,18 @@ const React = {
 };
 const calls = [];
 let nextRequestReject = false;
+let pendingNext = false, pendingResolve = null, pendingReject = null;
+const maybePending = (val) => {
+  if (!pendingNext) return val;
+  pendingNext = false;
+  return new Promise((res, rej) => { pendingResolve = res; pendingReject = () => rej(new Error("x")); });
+};
 const mocks = {
   react: { ...React, default: React, __esModule: true },
   "react-native": { View: "View", Text: "Text", StyleSheet: { create: (s) => s } },
   "../../context/AuthContext": { useAuth: () => ({
-    mobileRequest: async (m) => { calls.push(["request", m]); if (nextRequestReject) { nextRequestReject = false; throw new Error("x"); } return { cooldown: 30 }; },
-    mobileVerify: async (m, o) => { calls.push(["verify", m, o]); return {}; },
+    mobileRequest: async (m) => { calls.push(["request", m]); if (nextRequestReject) { nextRequestReject = false; throw new Error("x"); } return maybePending({ cooldown: 30 }); },
+    mobileVerify: async (m, o) => { calls.push(["verify", m, o]); return maybePending({}); },
   }) },
   "../../components/ui": { Button: "Button", Input: "Input", H1: "H1", Muted: "Muted", Overline: "Overline", Screen: "Screen" },
   "../../api/client": { apiErr: () => "API_ERR" },
@@ -100,6 +106,27 @@ const realSI = global.setInterval; global.setInterval = () => 0; global.clearInt
   nextRequestReject = true;
   find("mobile-request-otp").props.onPress(); await flush(); render();
   check(!!find("mobile-input") && text().includes("API_ERR"), "API error stays on phone step and shows error");
+
+  // in-flight guard: edit/resend disabled while a resend or verify request is pending
+  pendingNext = true;
+  find("mobile-input").props.onChangeText("9000000001"); render();
+  find("mobile-request-otp").props.onPress(); await flush(); render();
+  check(find("mobile-request-otp").props.loading === true, "send button loading while first request pending");
+  pendingResolve({ cooldown: 30 }); await flush(); render();
+  check(!!find("mobile-otp-input") && find("mobile-edit-number").props.disabled === false, "edit enabled when idle on OTP step");
+  states[6] = 0; render();
+  pendingNext = true;
+  find("mobile-resend-otp").props.onPress(); await flush(); render();
+  check(find("mobile-edit-number").props.disabled === true, "edit disabled while resend pending");
+  check(find("mobile-resend-otp").props.disabled === true, "resend disabled while resend pending");
+  pendingResolve({ cooldown: 30 }); await flush(); render();
+  check(find("mobile-edit-number").props.disabled === false, "edit re-enabled after resend completes");
+  find("mobile-otp-input").props.onChangeText("111111"); render();
+  pendingNext = true;
+  find("mobile-verify-otp").props.onPress(); await flush(); render();
+  check(find("mobile-edit-number").props.disabled === true && find("mobile-verify-otp").props.loading === true, "edit disabled while verify pending");
+  pendingReject(); await flush(); render();
+  check(find("mobile-edit-number").props.disabled === false && text().includes("API_ERR"), "edit re-enabled after verify error");
 
   // normalizer edge cases
   const fn = eval("(" + fs.readFileSync(SRC, "utf8").match(/function normalizeIndianMobile[\s\S]*?\n}/)[0] + ")");

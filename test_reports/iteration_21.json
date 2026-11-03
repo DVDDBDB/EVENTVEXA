@@ -1,0 +1,18 @@
+{
+  "summary": "Final check of the EventVexa mobile-only native OTP migration. Everything passes. Static test: 14/14. Behavioural test: 28/28, which includes 7 new in-flight guard checks added in this iteration. Flow checked: request A (+919876543210), tap Use a different number, enter B (8123456789), Send OTP. The request goes to B and the OTP step shows B only. Resend uses B. Verify sends (B, otp). In-flight guard: while a resend is pending, mobile-edit-number and mobile-resend-otp are both disabled. While verify is pending, mobile-edit-number is disabled and verify shows loading. Edit is re-enabled after the resend succeeds and after a verify error. The ui Button passes disabled||loading to TouchableOpacity, so disabled={busy} really blocks taps. Expo config resolved as: name EventVexa, scheme eventra, Android package com.emergent.tickerphoneapp.a3laqn, apiUrl https://eventvexa.com. extra holds only apiUrl and the 3 Google IDs; the msg91 widget ID and token are removed. config.js exports only API_URL and the Google IDs. AuthContext mobileRequest POSTs /auth/mobile/request and mobileVerify POSTs /auth/mobile/verify and then calls applyAuth. src/ has no msg91, otp-provider, ReactNativeWebView, widget, dev otp or simulated strings. WebView is used only by PaymentWebView and RootNavigator. GoogleButton.js and PaymentWebView.js have no changes since the rebrand commit d0556fd. backend/ and frontend/ have no changes. Expo Android export exited 0 (bundle about 1.98MB). The bundle contains /auth/mobile/request, /auth/mobile/verify and 'Use a different number', and has 0 msg91/otp-provider matches. No network or SMS call was made.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/mobile/tests/mobile_otp_static_test.js", "/app/mobile/tests/mobile_otp_behavior_test.js"],
+  "action_items": [
+    "Housekeeping only: untracked /app/yarn.lock and /app/frontend/yarn.lock are outside the mobile scope. Do not include them. mobile/package-lock.json (expo-linear-gradient) is still uncommitted."
+  ],
+  "critical_code_review_comments": [
+    "No blocking issues. requestOtp(isResend) normalises phoneInput on the phone step and uses the stored mobile on resend. The edit handler resets mobile, otp, cooldown and err, and is disabled while busy."
+  ],
+  "updated_files": ["/app/mobile/tests/mobile_otp_behavior_test.js (added deferred-promise in-flight guard checks; no app code modified)"],
+  "success_rate": {"backend": "N/A (skipped as requested)", "frontend": "100% (static 14/14, behavioural 28/28, config/export/scope checks pass)"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run `node tests/mobile_otp_static_test.js` and `node tests/mobile_otp_behavior_test.js` from /app/mobile. The behavioural test uses pendingNext/pendingResolve/pendingReject to hold mock requests in flight. Config: `npx expo config --type public --json`. Export: `npx expo export --platform android --no-bytecode --output-dir /tmp/expo-out`. Never call production /api/auth/mobile/request, because it sends a real SMS."
+}
