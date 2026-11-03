@@ -504,10 +504,11 @@ class TestCheckerCategories:
             assert "granted" in r.json()["message"].lower()
             fresh = mdb.tickets.find_one({"id": t["id"]})
             assert fresh["checked_in"] is True and len(fresh["scans"]) == 1
-            # duplicate scan blocked
+            # duplicate scan is informational and does not change the ticket
             dup = requests.post(f"{API}/checkin/scan", headers=ch,
                                 json={"code": t["code"], "event_id": RSVP_EVENT, "checkpoint_id": cp}, timeout=40)
-            assert dup.status_code == 400 and "duplicate" in dup.text.lower()
+            assert dup.status_code == 200
+            assert dup.json()["status"] == "already_checked_in"
         finally:
             mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}})
             mdb.checkers.delete_one({"email": email})

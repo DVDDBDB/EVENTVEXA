@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { QrCode, CheckCircle, XCircle, ArrowClockwise, Camera, Keyboard, Copy, ArrowSquareOut } from "@phosphor-icons/react";
+import { QrCode, CheckCircle, XCircle, Info, ArrowClockwise, Camera, Keyboard, Copy, ArrowSquareOut } from "@phosphor-icons/react";
 import { Stat } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -43,7 +43,8 @@ export default function Checkin() {
     try {
       const { data } = await api.post("/organizer/checkin", { code: raw.trim(), event_id: eventId, checkpoint_id: checkpointId });
       setResult({ ok: true, ...data });
-      toast.success(data.message);
+      if (data.status === "already_checked_in") toast.info(data.message);
+      else toast.success(data.message);
       setCode(""); loadLive(eventId);
     } catch (e) {
       setResult({ ok: false, message: apiErr(e) });
@@ -112,11 +113,11 @@ export default function Checkin() {
             <Button onClick={() => doScan(code)} className="rounded-full px-6" data-testid="checkin-scan">Validate</Button>
           </div>
         )}
-        <p className="text-xs text-muted-foreground mt-2">Access rules and duplicate scans are enforced per checkpoint.</p>
+        <p className="text-xs text-muted-foreground mt-2">Repeat scans stay safe and show the original check-in status.</p>
 
         {result && (
-          <div className={`mt-5 rounded-lg p-4 flex items-start gap-3 ${result.ok ? "bg-emerald-500/10 border border-emerald-500/30" : "bg-red-500/10 border border-red-500/30"}`} data-testid="checkin-result">
-            {result.ok ? <CheckCircle weight="fill" className="text-emerald-600 mt-0.5" size={22} /> : <XCircle weight="fill" className="text-red-600 mt-0.5" size={22} />}
+          <div className={`mt-5 rounded-lg p-4 flex items-start gap-3 ${result.ok ? (result.status === "already_checked_in" ? "bg-sky-500/10 border border-sky-500/30" : "bg-emerald-500/10 border border-emerald-500/30") : "bg-red-500/10 border border-red-500/30"}`} data-testid="checkin-result">
+            {result.ok ? (result.status === "already_checked_in" ? <Info weight="fill" className="text-sky-500 mt-0.5" size={22} /> : <CheckCircle weight="fill" className="text-emerald-600 mt-0.5" size={22} />) : <XCircle weight="fill" className="text-red-600 mt-0.5" size={22} />}
             <div>
               <div className="font-semibold">{result.message}</div>
               {result.ticket && <div className="text-sm text-muted-foreground">{result.ticket.category} · {result.ticket.holder || "Guest"}</div>}

@@ -353,7 +353,7 @@ class TestChecker:
         assert r.status_code == 200, r.text
         assert r.json().get("token")
 
-    def test_scan_denies_wrong_checkpoint_and_blocks_duplicate(self, customer_token, all_events, organizer_token):
+    def test_scan_denies_wrong_checkpoint_and_handles_duplicate(self, customer_token, all_events, organizer_token):
         # Book a ticket for Sufi Nights (has multiple checkpoints)
         e = _find_event(all_events, "Sufi Nights")
         d = _get(e["id"])
@@ -393,11 +393,12 @@ class TestChecker:
         }, timeout=15)
         assert r.status_code == 200, r.text
 
-        # duplicate at same CP - reject
+        # duplicate at same CP - informational, with no second check-in
         r = requests.post(f"{BASE}/checkin/scan", headers=H(tok), json={
             "code": code, "event_id": e["id"], "checkpoint_id": allowed_cp["id"],
         }, timeout=15)
-        assert r.status_code == 400, f"expected duplicate reject, got {r.status_code}"
+        assert r.status_code == 200, f"expected idempotent duplicate, got {r.status_code}"
+        assert r.json()["status"] == "already_checked_in"
 
     def test_checkin_stats(self, all_events):
         e = _find_event(all_events, "Sufi Nights")

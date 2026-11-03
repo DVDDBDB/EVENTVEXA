@@ -427,7 +427,7 @@ class TestCopilotAnalytics:
 
 # ---------------- Check-in ----------------
 class TestCheckin:
-    def test_book_and_checkin_duplicate_blocked(self, customer_token, organizer_token):
+    def test_book_and_checkin_duplicate_is_idempotent(self, customer_token, organizer_token):
         # Find a published event owned by demo organizer
         r = requests.get(f"{BASE}/organizer/events", headers=_hdr(organizer_token), timeout=20)
         evs = [e for e in r.json()["events"] if e["status"] == "published"]
@@ -454,7 +454,8 @@ class TestCheckin:
 
         r = requests.post(f"{BASE}/organizer/checkin", headers=_hdr(organizer_token),
                           json={"code": code}, timeout=15)
-        assert r.status_code == 400, "Duplicate check-in should return 400"
+        assert r.status_code == 200, "Duplicate check-in should be idempotent"
+        assert r.json()["status"] == "already_checked_in"
 
 
 # ---------------- Admin ----------------

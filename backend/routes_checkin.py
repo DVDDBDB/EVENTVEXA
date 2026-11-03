@@ -6,9 +6,10 @@ A checker signs in one of two ways:
 
 Both yield a scoped checker JWT (type="checker"). Scans validate the ticket
 against a specific checkpoint, applying per-category checkpoint access rules
-and blocking duplicate scans at the same checkpoint.
+and treating duplicate scans as safe, already-completed check-ins.
 """
 from fastapi import APIRouter, Depends, HTTPException
+from pymongo import ReturnDocument
 from pydantic import BaseModel
 from typing import Optional
 
@@ -23,6 +24,25 @@ def _extract_code(raw: str) -> str:
     if "|" in code:
         code = code.split("|")[-1]
     return code
+
+
+def _scan_response(ticket, checkpoint, access_names, status, message):
+    return {
+        "success": True,
+        "status": status,
+        "message": message,
+        "checkpoint": checkpoint["name"],
+        "ticket": {
+            "category": ticket.get("category"),
+            "event": ticket.get("event_title"),
+            "occurrence": ticket.get("occurrence_label"),
+            "code": ticket.get("code"),
+            "holder": ticket.get("holder_name"),
+            "access": access_names,
+            "scans": ticket.get("scans") or [],
+            "checked_in": bool(ticket.get("checked_in")),
+        },
+    }
 
 
 async def perform_scan(event: dict, raw_code: str, checkpoint_id: str, scanner: str,
@@ -41,6 +61,8 @@ async def perform_scan(event: dict, raw_code: str, checkpoint_id: str, scanner: 
         raise HTTPException(404, "Ticket not found. Invalid QR code.")
     if ticket["event_id"] != event["id"]:
         raise HTTPException(400, "This ticket is for a different event.")
+    if not find_occ(event, ticket.get("occurrence_id")):
+        raise HTTPException(400, "This ticket is for a different show.")
     if ticket["status"] != "valid":
         raise HTTPException(400, f"Ticket is {ticket['status']}. Entry denied.")
 
@@ -58,28 +80,49 @@ async def perform_scan(event: dict, raw_code: str, checkpoint_id: str, scanner: 
         names = ", ".join(checkpoints[c]["name"] for c in allowed if c in checkpoints) or "no checkpoints"
         raise HTTPException(403, f"'{ticket.get('category')}' has no access to {cp['name']}. Access: {names}.")
 
-    scans = ticket.get("scans") or []
-    if any(s.get("checkpoint_id") == checkpoint_id for s in scans):
-        prev = next(s for s in scans if s.get("checkpoint_id") == checkpoint_id)
-        raise HTTPException(400, f"Already scanned at {cp['name']} ({prev.get('at', '')[:16].replace('T', ' ')}). Duplicate blocked.")
-
     scan = {"checkpoint_id": checkpoint_id, "checkpoint_name": cp["name"], "at": now_iso(), "by": scanner}
-    scans.append(scan)
-    updates = {"scans": scans}
-    if not ticket.get("checked_in"):
-        updates["checked_in"] = True
-        updates["checkin_time"] = now_iso()
-    await db.tickets.update_one({"id": ticket["id"]}, {"$set": updates})
+    access_names = [
+        checkpoints[checkpoint]["name"]
+        for checkpoint in allowed
+        if checkpoint in checkpoints
+    ] if allowed else [checkpoint["name"] for checkpoint in event.get("checkpoints", [])]
+    checked_ticket = await db.tickets.find_one_and_update(
+        {
+            "id": ticket["id"],
+            "status": "valid",
+            "checked_in": {"$ne": True},
+        },
+        {
+            "$set": {
+                "checked_in": True,
+                "checkin_time": scan["at"],
+            },
+            "$push": {"scans": scan},
+        },
+        projection={"_id": 0},
+        return_document=ReturnDocument.AFTER,
+    )
+    if checked_ticket:
+        return _scan_response(
+            checked_ticket,
+            cp,
+            access_names,
+            "checked_in",
+            "Ticket checked in successfully.",
+        )
 
-    access_names = [checkpoints[c]["name"] for c in allowed if c in checkpoints] if allowed else [c["name"] for c in event.get("checkpoints", [])]
-    return {
-        "message": f"{cp['name']} · Access granted",
-        "checkpoint": cp["name"],
-        "ticket": {"category": ticket.get("category"), "event": ticket.get("event_title"),
-                   "occurrence": ticket.get("occurrence_label"), "code": ticket.get("code"),
-                   "holder": ticket.get("holder_name"), "access": access_names,
-                   "scans": scans},
-    }
+    latest_ticket = await db.tickets.find_one({"id": ticket["id"]}, {"_id": 0})
+    if latest_ticket and latest_ticket.get("status") == "valid" and latest_ticket.get("checked_in"):
+        return _scan_response(
+            latest_ticket,
+            cp,
+            access_names,
+            "already_checked_in",
+            "This ticket has already been checked in.",
+        )
+    if latest_ticket and latest_ticket.get("status") != "valid":
+        raise HTTPException(400, f"Ticket is {latest_ticket['status']}. Entry denied.")
+    raise HTTPException(409, "Ticket check-in could not be completed. Please scan again.")
 
 
 # ---------------- checker login ----------------
