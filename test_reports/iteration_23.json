@@ -1,0 +1,28 @@
+{
+  "summary": "Final backend-only retest of /api/gate against the local API (http://localhost:8001/api). Production was NOT called and nothing was deployed. server.py imports routes_gate (line 23) and includes it in api_router (line 39). curl: GET /api/gate -> 200 and GET /api/gate/ -> 200, no redirect on either. verify_gate_routes.py PASSED. test_gate_routes.py: 15/15 PASSED. I tightened the no-slash test from (200|307) to a strict 200 with a route-list check, and added a duplicate-email test (exact email, plus an upper-case version with extra spaces -> 400). Covered: root lists staff, scan/qr, scan/manual, activity and camera/test; customer 403; unauth 401; foreign event 404; unknown checkpoint 400; short PIN 400; empty event_ids 422; assign and list never return a PIN; QR scan -> checked_in, then manual scan of the same ticket -> already_checked_in with exactly 1 scan in the DB; activity returns 1 entry; camera test returns camera_ready (unassigned checkpoint 403, bogus checkpoint 400); scan scoping 403/400/404/401; existing /api/checkin login (staff, event kiosk, bad PIN), context, scan and stats unchanged. Cleanup: DB snapshots taken before, between and after both runs were identical (events 13, tickets 5, checkers 1, gate.staff_assigned audit rows 0, non-login audit rows 366, zero fixture docs). The audit row left over from iteration 22 (chk_1836ff06...) is gone.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST/PUT /api/organizer/checkers (legacy, outside gate scope)", "issue": "The legacy create and update checker routes still have no email uniqueness check, so the same email can still be created through that path. That brings back the ambiguous email+PIN login in /checkin/login. Only /api/gate/staff enforces uniqueness. These responses also return the plaintext pin. This behaviour existed before the gate work."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_gate_routes.py", "/app/backend/tests/verify_gate_routes.py", "/app/test_reports/pytest/pytest_gate_results.xml"],
+  "action_items": [
+    "None blocking. The gate fix is ready to deploy.",
+    "Optional: add the same global email uniqueness check to POST/PUT /api/organizer/checkers, and/or add a unique index on checkers.email.",
+    "After deploying, check that https://<prod>/api/gate and /api/gate/ both return 200."
+  ],
+  "critical_code_review_comments": [
+    "The duplicate-email check runs before the event ownership check, so any organizer can find out whether a staff email already exists (low-risk enumeration).",
+    "The uniqueness check is a find-then-insert with no unique index on checkers.email, so two requests at the same moment can still create duplicates.",
+    "Staff PINs are stored in plaintext (same as the existing checker model)."
+  ],
+  "updated_files": ["/app/backend/tests/test_gate_routes.py"],
+  "success_rate": {"backend": "100% (15/15 pytest + verify script)", "frontend": "N/A (skipped as requested)"},
+  "test_credentials": "Organizer organizer@eventra.example / Organizer@123, Customer customer@eventra.example / Customer@123 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "None persisted. Temporary fixtures were inserted with pymongo and all removed, including audit rows.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run `cd /app/backend && python -m pytest tests/test_gate_routes.py -v` and `python tests/verify_gate_routes.py`. Both hit the local API only and clean up after themselves. Baseline DB counts: events 13, tickets 5, checkers 1 (seed only)."
+}

@@ -85,7 +85,9 @@ def test_gate_root():
 def test_gate_root_no_trailing_slash():
     r = requests.get(f"{API}/gate", timeout=15, allow_redirects=False)
     print("GET /api/gate ->", r.status_code, r.headers.get("location"))
-    assert r.status_code in (200, 307)
+    assert r.status_code == 200
+    assert r.json()["status"] == "ok"
+    assert set(r.json()["routes"]) == {"staff", "scan/qr", "scan/manual", "activity", "camera/test"}
 
 
 # --- staff assignment authorization
@@ -135,6 +137,18 @@ def test_assign_and_list_staff(ctx):
     # customer cannot list, organizer cannot list foreign event
     assert requests.get(f"{API}/gate/staff", headers=ctx["cust"], params={"event_id": EVENT_ID}).status_code == 403
     assert requests.get(f"{API}/gate/staff", headers=ctx["org"], params={"event_id": FOREIGN_EVENT_ID}).status_code == 404
+
+
+# --- duplicate staff email (global uniqueness, case/space-insensitive)
+def test_duplicate_staff_email_rejected(ctx):
+    if "staff_id" not in ctx:
+        pytest.skip("staff not assigned")
+    for em in (STAFF_EMAIL, f"  {STAFF_EMAIL.upper()} "):
+        r = requests.post(f"{API}/gate/staff", headers=ctx["org"], json=staff_body(email=em))
+        assert r.status_code == 400, r.text
+        assert "email" in r.json()["detail"].lower()
+    assert DB.checkers.count_documents({"email": STAFF_EMAIL}) == 1
+    assert DB.audit_logs.count_documents({"action": "gate.staff_assigned", "entity_id": ctx["staff_id"]}) == 1
 
 
 @pytest.fixture(scope="module")
