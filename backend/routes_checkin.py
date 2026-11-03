@@ -59,12 +59,12 @@ async def perform_scan(event: dict, raw_code: str, checkpoint_id: str, scanner: 
     ticket = await db.tickets.find_one({"code": code}, {"_id": 0})
     if not ticket:
         raise HTTPException(404, "Ticket not found. Invalid QR code.")
-    if ticket["event_id"] != event["id"]:
+    if ticket.get("event_id") != event["id"]:
         raise HTTPException(400, "This ticket is for a different event.")
     if not find_occ(event, ticket.get("occurrence_id")):
         raise HTTPException(400, "This ticket is for a different show.")
-    if ticket["status"] != "valid":
-        raise HTTPException(400, f"Ticket is {ticket['status']}. Entry denied.")
+    if ticket.get("status") != "valid":
+        raise HTTPException(400, f"Ticket is {ticket.get('status', 'invalid')}. Entry denied.")
 
     if allowed_categories and ticket.get("category") not in allowed_categories:
         permitted = [checkpoints[c]["name"] for c in (ticket.get("checkpoint_ids") or []) if c in checkpoints]
@@ -198,9 +198,17 @@ async def checker_stats(event_id: str, checkpoint_id: Optional[str] = None, chec
     if event_id not in checker.get("event_ids", []):
         raise HTTPException(403, "Not assigned to this event.")
     total = await db.tickets.count_documents({"event_id": event_id, "status": "valid"})
-    checked = await db.tickets.count_documents({"event_id": event_id, "checked_in": True})
+    checked = await db.tickets.count_documents(
+        {"event_id": event_id, "status": "valid", "checked_in": True}
+    )
     result = {"tickets_sold": total, "checked_in": checked, "remaining": total - checked}
     if checkpoint_id:
-        cp_count = await db.tickets.count_documents({"event_id": event_id, "scans.checkpoint_id": checkpoint_id})
+        cp_count = await db.tickets.count_documents(
+            {
+                "event_id": event_id,
+                "status": "valid",
+                "scans.checkpoint_id": checkpoint_id,
+            }
+        )
         result["checkpoint_scanned"] = cp_count
     return result

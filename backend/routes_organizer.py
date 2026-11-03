@@ -610,7 +610,13 @@ async def compute_analytics(user, event_id=None):
     refunds = sum(1 for b in bookings if b["status"] == "refunded")
     capacity = sum(event_capacity(e) for e in events)
     sold = sum(event_sold(e) for e in events)
-    checkins = await db.tickets.count_documents({"event_id": {"$in": ev_ids}, "checked_in": True})
+    checkins = await db.tickets.count_documents(
+        {
+            "event_id": {"$in": ev_ids},
+            "status": "valid",
+            "checked_in": True,
+        }
+    )
     cat_perf = {}
     for b in confirmed:
         for li in b.get("line_items", []):
@@ -693,10 +699,18 @@ async def live_dashboard(event_id: str, user=Depends(require_roles("organizer"))
     if not e:
         raise HTTPException(404, "Event not found")
     total = await db.tickets.count_documents({"event_id": event_id, "status": "valid"})
-    checked = await db.tickets.count_documents({"event_id": event_id, "checked_in": True})
+    checked = await db.tickets.count_documents(
+        {"event_id": event_id, "status": "valid", "checked_in": True}
+    )
     by_cp = []
     for cp in e.get("checkpoints", []):
-        cnt = await db.tickets.count_documents({"event_id": event_id, "scans.checkpoint_id": cp["id"]})
+        cnt = await db.tickets.count_documents(
+            {
+                "event_id": event_id,
+                "status": "valid",
+                "scans.checkpoint_id": cp["id"],
+            }
+        )
         by_cp.append({"name": cp["name"], "scanned": cnt})
     return {"event": e["title"], "capacity": event_capacity(e), "tickets_sold": total,
             "checked_in": checked, "remaining": total - checked, "checkpoints": by_cp,

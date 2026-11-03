@@ -143,7 +143,7 @@ export default function CheckerPortal() {
           <div className="grid grid-cols-3 gap-3 mb-5">
             <Stat label="Sold" value={stats.tickets_sold} />
             <Stat label="Checked in" value={stats.checked_in} accent />
-            <Stat label="At checkpoint" value={stats.checkpoint_scanned ?? "—"} />
+            <Stat label="At gate" value={stats.checkpoint_scanned ?? "—"} />
           </div>
         )}
 
@@ -166,8 +166,8 @@ export default function CheckerPortal() {
           <p className="text-xs text-muted-foreground mt-2">Point the camera at the attendee's QR, or switch to manual entry. Repeat scans safely show the original check-in status.</p>
 
           {result && (
-            <div className={`mt-4 rounded-lg p-4 flex items-start gap-3 ${result.ok ? (result.status === "already_checked_in" ? "bg-sky-50 border border-sky-200" : "bg-emerald-50 border border-emerald-200") : "bg-red-50 border border-red-200"}`} data-testid="checker-result">
-              {result.ok ? (result.status === "already_checked_in" ? <Info weight="fill" className="text-sky-600 mt-0.5 shrink-0" size={24} /> : <CheckCircle weight="fill" className="text-emerald-600 mt-0.5 shrink-0" size={24} />) : <XCircle weight="fill" className="text-red-600 mt-0.5 shrink-0" size={24} />}
+            <div className={`mt-4 rounded-lg p-4 flex items-start gap-3 ${result.ok ? (result.status === "already_checked_in" ? "bg-sky-500/10 border border-sky-500/30" : "bg-emerald-500/10 border border-emerald-500/30") : "bg-red-500/10 border border-red-500/30"}`} data-testid="checker-result">
+              {result.ok ? (result.status === "already_checked_in" ? <Info weight="fill" className="text-sky-400 mt-0.5 shrink-0" size={24} /> : <CheckCircle weight="fill" className="text-emerald-400 mt-0.5 shrink-0" size={24} />) : <XCircle weight="fill" className="text-red-400 mt-0.5 shrink-0" size={24} />}
               <div>
                 <div className="font-semibold">{result.message}</div>
                 {result.ticket && (

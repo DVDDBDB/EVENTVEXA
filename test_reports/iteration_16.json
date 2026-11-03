@@ -1,0 +1,38 @@
+{
+  "summary": "Tested idempotent ticket check-in on the backend and web UI. Backend: the main agent's test_checkin_idempotency.py (4 tests) passes, and a new test_checkin_idempotency_extended.py (19 tests) passes. Together that is 23/23 against the public preview URL, using self-cleaning disposable fixtures. Coverage: A) first scan returns the exact checked_in response, with 1 scan recorded and checkin_time equal to scans[0].at. B/C) 20 repeat scans return the exact already_checked_in response, including lowercase, padded and pipe-QR code variants and the organizer endpoint; status stays valid and scans/checkin_time are unchanged. D) 10 parallel scans give exactly 1 checked_in and 9 already_checked_in; 6 parallel scans mixed across the organizer and checker endpoints also give exactly 1 checked_in, with 1 scan record. E) cancelled, refunded and blocked tickets return 400 on both endpoints with the ticket unchanged; malformed or unknown codes return 404; a ticket cancelled after check-in is rejected with 400. F) wrong event returns 400 (unassigned event returns 403), wrong show returns 400, unknown checkpoint returns 400, a ticket checkpoint restriction returns 403 (also on repeat scans after check-in), and a staff checker's category restriction returns 403 CATEGORY_NOT_AUTHORIZED. G) /checkin/stats, /organizer/events/{id}/live and /organizer/analytics count each check-in once. H) The organizer Gate Check-in page (desktop) shows a green success box, a sky-blue info box for repeats and a red box for errors, and the stats stay at 1 after repeats. The Checker Portal (390px and desktop) shows the correct messages and status classes, BUT the result message text is almost invisible: white text on a very light background.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/checkin/stats, /api/organizer/events/{id}/live, analytics", "issue": "checked_in is counted as {checked_in:true} without filtering on status, while tickets_sold counts only status:valid. A ticket cancelled or refunded after check-in is still counted as checked in, so 'remaining' can become inaccurate or negative. Consider adding status:'valid' to the checked_in count."},
+      {"endpoint": "POST /api/checkin/scan (multi-checkpoint tickets)", "issue": "By design, after the first check-in at any checkpoint, scans at the ticket's other allowed checkpoints (e.g. a VIP Lounge after the Main Gate) return already_checked_in and push no scan. Per-checkpoint 'At checkpoint' / live by_cp counts will therefore never increase for secondary checkpoints. This matches the spec, but confirm it is the intended product behaviour."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CheckerPortal result box", "issue": "Low contrast makes the result message almost unreadable. The box uses light backgrounds (bg-sky-50 / bg-emerald-50 / bg-red-50, computed rgb(240,249,255) and rgb(254,242,242)), but the message text inherits the dark theme's foreground rgb(250,250,250). This affects success, already_checked_in and error results, at both 390px and desktop widths. The issue the spec targets is a clear informational result. Fix: use dark-theme tints like the organizer page (bg-sky-500/10 border-sky-500/30 etc.) or set an explicit dark text colour (e.g. text-slate-900) on the light box.", "selector": "[data-testid='checker-result']", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Checker Portal 390px", "issues": ["The 'AT CHECKPOINT' stat label overflows the right edge of the third stat card."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_checkin_idempotency.py", "/app/backend/tests/test_checkin_idempotency_extended.py", "/app/backend/tests/ui_checkin_fixture.py", "/app/test_reports/pytest/pytest_checkin_idem.xml"],
+  "action_items": [
+    "Fix the contrast of the CheckerPortal result box ([data-testid='checker-result']) so the success, info and error messages are readable in the dark theme.",
+    "Optional: count checked_in only for status:'valid' tickets in stats, live and analytics.",
+    "backend_test.py TestCheckin::test_book_and_checkin_duplicate_is_idempotent is stale and fails. It reads the old top-level e['ticket_categories'], so it finds no category, and it posts /organizer/checkin without event_id/checkpoint_id, which would now return 422. It also creates real bookings against permanent inventory. Rewrite it to use disposable fixtures, as in test_checkin_idempotency.py.",
+    "backend_test_phase2.py's creds fixture still parses the old '## Admin ... Email:' credentials format and fails on the current bullet-format test_credentials.md, so all its tests error at setup. Its check-in test also books real tickets on permanent events."
+  ],
+  "critical_code_review_comments": [
+    "routes_checkin.perform_scan: the atomic find_one_and_update predicate {id, status:'valid', checked_in:{$ne:true}} is correct and race-safe. On a non-update it re-reads the ticket and returns already_checked_in only when the ticket is valid and checked in. The 409 fallback is unreachable in practice, apart from a ticket deleted mid-scan.",
+    "ticket['status'] and ticket['event_id'] use direct key access; a legacy ticket without these fields would raise a 500 KeyError. Use .get().",
+    "Wrong-show validation only checks that the ticket's occurrence_id belongs to the event. The scanner can't select a specific show, so a ticket for another date of the same event will be admitted. This is noted by the main agent and is an accepted limitation."
+  ],
+  "updated_files": ["/app/backend/tests/test_checkin_idempotency_extended.py (new)", "/app/backend/tests/ui_checkin_fixture.py (new)", "/app/backend/tests/backend_test.py (creds parser now supports bullet-format credentials)", "/app/backend/tests/backend_test_phase5.py (stale 'granted' assertion replaced with the exact checked_in message; cleanup now unsets checkin_time)"],
+  "success_rate": {"backend": "100% (23/23 idempotency tests; phase5 checker tests 6/6 after the stale assertion fix)", "frontend": "85% (organizer page fully passes; Checker Portal works functionally but its result text is unreadable)"},
+  "seed_data_creation": "Only disposable TEST_ events, tickets and checkers, all removed afterwards (0 leftovers verified). For UI testing: python /app/backend/tests/ui_checkin_fixture.py seed|clean creates event 'AAA TEST UI Checkin' with kiosk code UITST1 / PIN 7777 and tickets UIORG0001, UICHK0001 and UICANC001 (cancelled).",
+  "test_credentials": "Organizer organizer@eventra.example / Organizer@123 works.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend/tests && pytest test_checkin_idempotency.py test_checkin_idempotency_extended.py. pytest.ini uses xdist; pass -n0 for serial runs. For UI, seed with ui_checkin_fixture.py, then: organizer /organizer/checkin (select 'AAA TEST UI Checkin'); /scan with the Event PIN tab, code UITST1 and PIN 7777, then toggle to manual entry. Retest the Checker Portal result contrast. I did not run backend_test.py or phase2 check-in tests because they book real tickets on permanent events."
+}

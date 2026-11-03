@@ -465,7 +465,7 @@ class TestCheckerCategories:
     def test_unauthorized_category_blocked_and_ticket_not_redeemed(self, org):
         t = self._ticket()
         assert t, "no valid ticket on RSVP event"
-        mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}})
+        mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}, "$unset": {"checkin_time": ""}})
         cp = mdb.events.find_one({"id": RSVP_EVENT})["checkpoints"][0]["id"]
         email = f"testchk_deny_{uuid.uuid4().hex[:6]}@test.com"
         c = requests.post(f"{API}/organizer/checkers", headers=org,
@@ -489,7 +489,7 @@ class TestCheckerCategories:
 
     def test_allowed_category_scans(self, org):
         t = self._ticket()
-        mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}})
+        mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}, "$unset": {"checkin_time": ""}})
         cp = mdb.events.find_one({"id": RSVP_EVENT})["checkpoints"][0]["id"]
         email = f"testchk_allow_{uuid.uuid4().hex[:6]}@test.com"
         c = requests.post(f"{API}/organizer/checkers", headers=org,
@@ -501,7 +501,7 @@ class TestCheckerCategories:
             r = requests.post(f"{API}/checkin/scan", headers=ch,
                               json={"code": t["code"], "event_id": RSVP_EVENT, "checkpoint_id": cp}, timeout=40)
             assert r.status_code == 200, r.text
-            assert "granted" in r.json()["message"].lower()
+            assert r.json()["status"] == "checked_in" and r.json()["message"] == "Ticket checked in successfully."
             fresh = mdb.tickets.find_one({"id": t["id"]})
             assert fresh["checked_in"] is True and len(fresh["scans"]) == 1
             # duplicate scan is informational and does not change the ticket
@@ -510,12 +510,12 @@ class TestCheckerCategories:
             assert dup.status_code == 200
             assert dup.json()["status"] == "already_checked_in"
         finally:
-            mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}})
+            mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}, "$unset": {"checkin_time": ""}})
             mdb.checkers.delete_one({"email": email})
 
     def test_empty_categories_allows_all(self, org):
         t = self._ticket()
-        mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}})
+        mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}, "$unset": {"checkin_time": ""}})
         cp = mdb.events.find_one({"id": RSVP_EVENT})["checkpoints"][0]["id"]
         email = f"testchk_all_{uuid.uuid4().hex[:6]}@test.com"
         c = requests.post(f"{API}/organizer/checkers", headers=org,
@@ -529,7 +529,7 @@ class TestCheckerCategories:
                               json={"code": t["code"], "event_id": RSVP_EVENT, "checkpoint_id": cp}, timeout=40)
             assert r.status_code == 200, r.text
         finally:
-            mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}})
+            mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}, "$unset": {"checkin_time": ""}})
             mdb.checkers.delete_one({"email": email})
 
     def test_checker_not_assigned_event_403(self, org):
@@ -562,7 +562,7 @@ class TestPerformScanUnit:
 
         ev = mdb.events.find_one({"id": RSVP_EVENT}, {"_id": 0})
         t = mdb.tickets.find_one({"event_id": RSVP_EVENT, "status": "valid"}, {"_id": 0})
-        mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}})
+        mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}, "$unset": {"checkin_time": ""}})
         cp = ev["checkpoints"][0]["id"]
         try:
             with pytest.raises(HTTPException) as ei:
@@ -573,7 +573,7 @@ class TestPerformScanUnit:
             fresh = mdb.tickets.find_one({"id": t["id"]})
             assert fresh.get("checked_in") is not True and not (fresh.get("scans") or [])
         finally:
-            mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}})
+            mdb.tickets.update_one({"id": t["id"]}, {"$set": {"scans": [], "checked_in": False}, "$unset": {"checkin_time": ""}})
 
     def test_checker_token_payload_uses_sub_not_id(self):
         """RCA: checker_scan reads checker.get('id') but the JWT payload key is 'sub'."""

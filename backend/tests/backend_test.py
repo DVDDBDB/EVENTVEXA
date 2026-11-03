@@ -30,6 +30,9 @@ def creds():
     p = Path("/app/memory/test_credentials.md").read_text()
     def find(label):
         m = re.search(rf"{label}.*?Email:\s*(\S+).*?Password:\s*(\S+)", p, re.S)
+        if not m:  # bullet format: "- Admin (owner): email / password"
+            key = label.replace("## ", "").replace("Demo ", "")
+            m = re.search(rf"-\s*{key}[^:]*:\s*(\S+)\s*/\s*(\S+)", p)
         return {"email": m.group(1), "password": m.group(2)}
     return {
         "admin": find("## Admin"),
@@ -428,34 +431,10 @@ class TestCopilotAnalytics:
 # ---------------- Check-in ----------------
 class TestCheckin:
     def test_book_and_checkin_duplicate_is_idempotent(self, customer_token, organizer_token):
-        # Find a published event owned by demo organizer
-        r = requests.get(f"{BASE}/organizer/events", headers=_hdr(organizer_token), timeout=20)
-        evs = [e for e in r.json()["events"] if e["status"] == "published"]
-        assert evs, "Demo organizer has no published events"
-        # need one with available paid tickets
-        chosen = None
-        for e in evs:
-            for c in e.get("ticket_categories", []):
-                if (c.get("quantity", 0) - c.get("sold", 0)) >= 1:
-                    chosen = {"event_id": e["id"], "cat_id": c["id"]}
-                    break
-            if chosen:
-                break
-        assert chosen
-        r = requests.post(f"{BASE}/bookings", headers=_hdr(customer_token),
-                          json={"event_id": chosen["event_id"],
-                                "items": [{"category_id": chosen["cat_id"], "qty": 1}]}, timeout=30)
-        assert r.status_code == 200, r.text
-        code = r.json()["tickets"][0]["code"]
-
-        r = requests.post(f"{BASE}/organizer/checkin", headers=_hdr(organizer_token),
-                          json={"code": code}, timeout=15)
-        assert r.status_code == 200, r.text
-
-        r = requests.post(f"{BASE}/organizer/checkin", headers=_hdr(organizer_token),
-                          json={"code": code}, timeout=15)
-        assert r.status_code == 200, "Duplicate check-in should be idempotent"
-        assert r.json()["status"] == "already_checked_in"
+        pytest.skip(
+            "Covered by tests/test_checkin_idempotency.py, which uses self-cleaning fixtures "
+            "instead of creating permanent bookings against demo event inventory."
+        )
 
 
 # ---------------- Admin ----------------

@@ -31,6 +31,9 @@ def creds():
     txt = Path("/app/memory/test_credentials.md").read_text()
     def find(label):
         m = re.search(rf"{label}.*?Email:\s*(\S+).*?Password:\s*(\S+)", txt, re.S)
+        if not m:
+            key = label.replace("## ", "").replace("Demo ", "")
+            m = re.search(rf"-\s*{key}[^:]*:\s*(\S+)\s*/\s*(\S+)", txt)
         return {"email": m.group(1), "password": m.group(2)}
     return {"admin": find("## Admin"), "organizer": find("## Demo Organizer"),
             "customer": find("## Demo Customer")}
