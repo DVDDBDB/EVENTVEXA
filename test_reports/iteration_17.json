@@ -1,0 +1,43 @@
+{
+  "summary": "Tested removal of client-visible OTPs. Backend runs in-process with mocked Resend/MSG91 and Mongo fixtures that clean themselves up, plus HTTP checks against the public URL that send nothing externally. Web UI checked with Playwright. Prohibited-term scan is clean: no dev_otp, Demo OTP, Shown for demo or simulated-OTP wording. The 2 remaining 'simulated' hits are for payment and KYC, not OTP. These responses never include the OTP code: register, resend, change-email, forgot, mobile login, mobile signup, change-mobile, organizer onboarding. Email flows use only send_otp_email and SMS flows use only the MSG91 helper; no fallback email or notify call happens on SMS failure. All 4 SMS flows fail with 502 and the exact message, and the failed OTP record is marked used/delivery_status=failed. Email verification with an OTP stored on the server still works. Password-reset responses are identical for registered and unregistered emails, and invalid reset codes get a generic error. Main problem found: on the public URL Cloudflare replaces the backend's 502 JSON body with an HTML 'Bad gateway' page, so users never see 'Unable to send OTP SMS. Please try again.'",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/auth/mobile/signup, /api/auth/mobile/request, /api/auth/change-contact/request (mobile), /api/organizer/onboarding/mobile/request (and the 502 for email send failures)", "issue": "The backend returns 502 {\"detail\":\"Unable to send OTP SMS. Please try again.\"}, confirmed on localhost:8001. Through the public URL, Cloudflare intercepts the origin's 502 and returns its own HTML page ('<title>...| 502: Bad gateway</title>', content-type text/html). The safe JSON message never reaches the client. In the web UI the toast reads 'The origin web server returned an invalid or incomplete response to Cloudflare. This typically indicates the origin is overloaded or misconfigured.' Reproduce: POST {mobile:'+1555125',name:'TEST_ X'} to the public /api/auth/mobile/signup; the number is too short, so no MSG91 call is made.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/auth/mobile/signup", "issue": "The user record is inserted before the SMS is sent. If MSG91 fails, the account stays behind. A retry then returns 400 'This mobile number is already registered. Please log in instead.' when it should retry the send. Confirmed via a second call."},
+      {"endpoint": "POST /api/auth/resend-otp (purpose=password_reset)", "issue": "Responses reveal whether an account exists. A registered email gets {message, cooldown}, or a 429 during cooldown/limit. An unregistered email always gets {message} with 200 and no cooldown key."},
+      {"endpoint": "_issue_otp / db.otps", "issue": "OTP codes, including password_reset codes, are stored raw rather than as a sha256 hash, unlike the playbook guidance."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AuthPage mobile signup error toast", "issue": "When SMS sending fails, the toast shows Cloudflare's HTML error text instead of the safe message, because apiErr falls back to the HTML body or e.message.", "selector": "[data-sonner-toast]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Verify email (OTP) screen", "issues": ["No subtitle says where the code was sent, e.g. 'We sent a 6-digit code to you@x.com'. Minor."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_otp_production_delivery.py", "/app/backend/tests/verify_production_otp_delivery.py", "/app/test_reports/pytest/otp_production_delivery.xml"],
+  "action_items": [
+    "HIGH: Make the safe SMS/email delivery error reach clients through the Cloudflare ingress. Either use a status Cloudflare does not intercept (e.g. 503 with a JSON body, or 424/422), or have the web (apiErr) and Expo (client.js) clients map status 502 with a non-JSON body to 'Unable to send OTP SMS. Please try again.' / 'Unable to send OTP email. Please try again.'. Note the spec requires 502, so a frontend mapping is the minimal fix.",
+    "In mobile_signup, send the OTP before inserting the user, roll back the insert on SMS failure, or let a retry for an unverified pending mobile user resend instead of returning 400.",
+    "Make resend-otp purpose=password_reset return the same body and status for unknown emails, e.g. always include cooldown and suppress the 429 difference.",
+    "Optional: hash stored OTP codes (sha256)."
+  ],
+  "critical_code_review_comments": [
+    "_issue_sms_otp calls _issue_otp(send=False), sends the SMS, then re-queries the OTP by code to mark it failed. It would be simpler and less racy for _issue_otp to return the otp_id.",
+    "resend_otp's broad 'except Exception' around _issue_otp also swallows non-delivery errors for password_reset. Acceptable, but log the exception type.",
+    "The login path for an unverified user calls _issue_otp. On email failure it raises 502 instead of the 403 'unverified' response, which makes the UX inconsistent. It also runs into the same Cloudflare problem.",
+    "routes_organizer KYC 'Verified via compliant API (simulated)' and the EventDetail 'Simulated payment for demo' text are not about OTP, but are still demo wording visible in production."
+  ],
+  "updated_files": ["/app/backend/tests/test_otp_production_delivery.py"],
+  "success_rate": {"backend": "93% (14/15; the failure is the 502 body being replaced at the public ingress)", "frontend": "80% (OTP screen OK with no dev hint and no overflow at 390px; the SMS-failure toast is wrong)"},
+  "test_credentials": "Read /app/memory/test_credentials.md; no login was needed for these flows.",
+  "seed_data_creation": "None kept. Test users/OTPs (+1555123/4/5, +9112355, otpqa-*) were deleted.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_otp_production_delivery.py -p no:cacheprovider. It mocks routes_auth.send_otp_email, send_sms_otp, send_generic_email and core.notify, and uses a single module event loop for motor. test_http_mobile_signup_sms_failure_502 uses a short number so send_sms_otp returns False without calling MSG91, then cleans up the user. Never send real email or SMS.",
+  "rca of the issue": "The Cloudflare edge in front of the preview (and likely production) treats an origin 5xx 502 as a gateway failure and serves its own HTML error page, dropping the FastAPI JSON body. Proof: localhost:8001 returns JSON 502, while the public URL returns text/html 502 with a cf-ray header. Fix: a frontend status mapping, or an HTTP status that is not intercepted."
+}

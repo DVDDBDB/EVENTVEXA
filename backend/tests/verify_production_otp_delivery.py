@@ -34,16 +34,6 @@ def assert_no_otp(payload):
     assert "simulated" not in encoded
 
 
-async def latest_code(identifier, purpose):
-    otp = await db.otps.find_one(
-        {"identifier": identifier, "purpose": purpose, "used": False},
-        {"_id": 0},
-        sort=[("created_at", -1)],
-    )
-    assert otp, f"Missing OTP for {purpose}"
-    return otp["code"]
-
-
 async def main():
     deliveries = []
     original_email = routes_auth.send_otp_email
@@ -79,6 +69,13 @@ async def main():
         assert registration["message"] == "OTP sent to your email."
         assert_no_otp(registration)
         assert deliveries[-1][:3] == ("email", EMAIL, "email verify")
+        stored_registration_otp = await db.otps.find_one(
+            {"identifier": EMAIL, "purpose": "email_verify"},
+            {"_id": 0},
+            sort=[("created_at", -1)],
+        )
+        assert stored_registration_otp.get("code_hash")
+        assert "code" not in stored_registration_otp
 
         await db.otps.update_many(
             {"identifier": EMAIL, "purpose": "email_verify"},
@@ -90,7 +87,7 @@ async def main():
         assert resend["message"] == "OTP sent to your email."
         assert_no_otp(resend)
 
-        code = await latest_code(EMAIL, "email_verify")
+        code = deliveries[-1][3]
         verified = await routes_auth.verify_email_otp(
             routes_auth.OTPVerifyBody(email=EMAIL, otp=code)
         )
@@ -121,7 +118,11 @@ async def main():
         )
         assert mobile_request["message"] == "A one-time code was sent via SMS."
         assert_no_otp(mobile_request)
-        mobile_code = await latest_code(MOBILE, "mobile_login")
+        mobile_code = next(
+            code
+            for channel, identifier, _, code in reversed(deliveries)
+            if channel == "sms" and identifier == MOBILE
+        )
         mobile_verified = await routes_auth.mobile_login_verify(
             routes_auth.MobileVerifyBody(mobile=MOBILE, otp=mobile_code)
         )

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="15" time="4.197" timestamp="2026-11-03T08:31:23.284564+00:00" hostname="agent-env-36271db8-d9e1-4ebb-9edc-fd05409df744"><testcase classname="tests.test_otp_production_delivery" name="test_static_scan_no_demo_terms" time="0.010" /><testcase classname="tests.test_otp_production_delivery" name="test_email_register_resend_verify" time="0.238" /><testcase classname="tests.test_otp_production_delivery" name="test_email_send_failure_returns_502" time="0.226" /><testcase classname="tests.test_otp_production_delivery" name="test_change_email_and_forgot" time="0.230" /><testcase classname="tests.test_otp_production_delivery" name="test_mobile_login_signup_change_onboarding_success" time="0.008" /><testcase classname="tests.test_otp_production_delivery" name="test_sms_failure_502_no_fallback[login]" time="0.003" /><testcase classname="tests.test_otp_production_delivery" name="test_sms_failure_502_no_fallback[signup]" time="0.003" /><testcase classname="tests.test_otp_production_delivery" name="test_sms_failure_502_no_fallback[change]" time="0.004" /><testcase classname="tests.test_otp_production_delivery" name="test_sms_failure_502_no_fallback[onboarding]" time="0.003" /><testcase classname="tests.test_otp_production_delivery" name="test_sms_helper_unconfigured_returns_false" time="0.000" /><testcase classname="tests.test_otp_production_delivery" name="test_http_forgot_unregistered_identical" time="0.259" /><testcase classname="tests.test_otp_production_delivery" name="test_http_reset_invalid_generic" time="0.145" /><testcase classname="tests.test_otp_production_delivery" name="test_http_mobile_request_unknown_404" time="0.122" /><testcase classname="tests.test_otp_production_delivery" name="test_http_mobile_signup_sms_failure_502" time="0.134"><failure message="requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)">/root/.venv/lib/python3.11/site-packages/requests/models.py:1116: in json
+    return complexjson.loads(self.text, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:337: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:355: in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+E   json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+During handling of the above exception, another exception occurred:
+tests/test_otp_production_delivery.py:255: in test_http_mobile_signup_sms_failure_502
+    assert r.json() == {"detail": SMS_ERR}
+           ^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/models.py:1120: in json
+    raise RequestsJSONDecodeError(e.msg, e.doc, e.pos)
+E   requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)</failure></testcase><testcase classname="tests.test_otp_production_delivery" name="test_http_onboarding_requires_auth" time="0.148" /></testsuite></testsuites>

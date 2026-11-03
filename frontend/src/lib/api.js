@@ -24,6 +24,16 @@ export function fmtErr(detail) {
 }
 
 export function apiErr(e) {
+  if (e?.response?.status === 502) {
+    const url = e?.config?.url || "";
+    const data = typeof e?.config?.data === "string" ? e.config.data : "";
+    const isSms = url.includes("/mobile/")
+      || url.includes("/organizer/onboarding/mobile")
+      || data.includes('"field":"mobile"');
+    return isSms
+      ? "Unable to send OTP SMS. Please try again."
+      : "Unable to send OTP email. Please try again.";
+  }
   return fmtErr(e?.response?.data?.detail) || e?.message || "Network error";
 }
 

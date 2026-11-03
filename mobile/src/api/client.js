@@ -12,6 +12,16 @@ api.interceptors.request.use((cfg) => {
 });
 
 export function apiErr(e) {
+  if (e?.response?.status === 502) {
+    const url = e?.config?.url || "";
+    const data = typeof e?.config?.data === "string" ? e.config.data : "";
+    const isSms = url.includes("/mobile/")
+      || url.includes("/organizer/onboarding/mobile")
+      || data.includes('"field":"mobile"');
+    return isSms
+      ? "Unable to send OTP SMS. Please try again."
+      : "Unable to send OTP email. Please try again.";
+  }
   const d = e?.response?.data?.detail;
   if (typeof d === "string") return d;
   if (Array.isArray(d)) return d.map((x) => x?.msg || JSON.stringify(x)).join(" ");

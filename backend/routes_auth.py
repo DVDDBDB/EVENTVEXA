@@ -6,6 +6,7 @@ import os
 import time
 import json
 import base64
+import hashlib
 import logging
 import httpx
 
@@ -80,6 +81,10 @@ class ChangeContactVerify(BaseModel):
     otp: str
 
 
+def _otp_hash(code):
+    return hashlib.sha256(str(code).strip().encode("utf-8")).hexdigest()
+
+
 async def _issue_otp(identifier, purpose, channel, name="", email=None, send=True):
     cfg = await get_config()
     code = gen_otp()
@@ -89,7 +94,7 @@ async def _issue_otp(identifier, purpose, channel, name="", email=None, send=Tru
     otp_id = gen_id()
     await db.otps.insert_one({
         "id": otp_id, "identifier": identifier, "purpose": purpose, "channel": channel,
-        "code": code, "attempts": 0, "used": False, "resend_count": 0,
+        "code_hash": _otp_hash(code), "attempts": 0, "used": False, "resend_count": 0,
         "created_at": now_iso(), "expires_ts": exp, "last_sent_ts": now().timestamp(),
     })
     if send:
@@ -124,7 +129,7 @@ async def _issue_sms_otp(mobile, purpose, name=""):
     if await send_sms_otp(mobile, code):
         return code
     otp = await db.otps.find_one(
-        {"identifier": mobile, "purpose": purpose, "code": code},
+        {"identifier": mobile, "purpose": purpose, "code_hash": _otp_hash(code)},
         {"_id": 0, "id": 1},
         sort=[("created_at", -1)],
     )
@@ -143,7 +148,9 @@ async def _verify_otp(identifier, purpose, code):
         raise HTTPException(400, "Code expired. Please resend.")
     if doc.get("attempts", 0) >= cfg["otp"]["max_attempts"]:
         raise HTTPException(429, "Too many attempts. Please resend a new code.")
-    if str(code).strip() != doc["code"]:
+    stored_hash = doc.get("code_hash")
+    valid_code = _otp_hash(code) == stored_hash if stored_hash else str(code).strip() == doc.get("code")
+    if not valid_code:
         await db.otps.update_one({"id": doc["id"]}, {"$inc": {"attempts": 1}})
         raise HTTPException(400, "Invalid code. Please try again.")
     await db.otps.update_one({"id": doc["id"]}, {"$set": {"used": True}})
@@ -225,31 +232,36 @@ async def verify_email_otp(body: OTPVerifyBody):
 async def resend_otp(body: ResendBody):
     email = body.email.lower().strip()
     user = await db.users.find_one({"email": email})
+    cfg = await get_config()
+    reset_response = {
+        "message": "If an account exists, a reset code has been sent.",
+        "cooldown": cfg["otp"]["resend_cooldown_seconds"],
+    }
     if not user:
         if body.purpose == "password_reset":
-            return {"message": "If an account exists, a reset code has been sent."}
+            return reset_response
         raise HTTPException(404, "Account not found")
-    cfg = await get_config()
     last = await db.otps.find_one({"identifier": email, "purpose": body.purpose}, sort=[("created_at", -1)])
     if last:
         if now().timestamp() - last.get("last_sent_ts", 0) < cfg["otp"]["resend_cooldown_seconds"]:
+            if body.purpose == "password_reset":
+                return reset_response
             raise HTTPException(429, "Please wait before requesting another code.")
         if last.get("resend_count", 0) >= cfg["otp"]["resend_max"]:
+            if body.purpose == "password_reset":
+                return reset_response
             raise HTTPException(429, "Resend limit reached. Try again later.")
     try:
         code = await _issue_otp(email, body.purpose, "email", user.get("name"), email=email)
     except Exception:
         if body.purpose == "password_reset":
-            logger.error("Password reset resend delivery failed for %s", email)
-            return {"message": "If an account exists, a reset code has been sent."}
+            logger.exception("Password reset resend delivery failed for %s", email)
+            return reset_response
         raise
-    await db.otps.update_one({"identifier": email, "purpose": body.purpose, "code": code},
+    await db.otps.update_one({"identifier": email, "purpose": body.purpose, "code_hash": _otp_hash(code)},
                              {"$inc": {"resend_count": (last.get("resend_count", 0) + 1) if last else 1}})
     if body.purpose == "password_reset":
-        return {
-            "message": "If an account exists, a reset code has been sent.",
-            "cooldown": cfg["otp"]["resend_cooldown_seconds"],
-        }
+        return reset_response
     return {
         "message": "OTP sent to your email.",
         "cooldown": cfg["otp"]["resend_cooldown_seconds"],
@@ -744,9 +756,9 @@ async def mobile_signup(body: MobileSignupBody):
             "mobile": mobile, "mobile_verified": False, "email_verified": False, "google_linked": False,
             "status": "active", "rewards_balance": 0, "preferences": {}, "address": None,
             "created_at": now_iso(), "updated_at": now_iso()}
+    await _issue_sms_otp(mobile, "mobile_login", name)
     await db.users.insert_one(user)
     await audit_log(user["id"], "auth.mobile_signup", "user", user["id"])
-    await _issue_sms_otp(mobile, "mobile_login", name)
     return {
         "user_id": user["id"],
         "message": "Account created. Enter the OTP sent to your mobile.",
