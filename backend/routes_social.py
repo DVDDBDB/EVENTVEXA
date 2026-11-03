@@ -4,8 +4,16 @@ from pydantic import BaseModel
 from typing import Optional
 
 from core import db, gen_id, now_iso, get_current_user, require_roles, notify
+from event_utils import is_customer_discoverable
 
 router = APIRouter()
+
+
+async def _require_customer_discoverable_event(event_id):
+    event = await db.events.find_one({"id": event_id}, {"_id": 0})
+    if not event or not is_customer_discoverable(event):
+        raise HTTPException(404, "Event not found")
+    return event
 
 
 async def _update_rating(event_id):
@@ -24,6 +32,7 @@ async def toggle_like(event_id: str, user=Depends(require_roles("customer"))):
     if existing:
         await db.likes.delete_one({"id": existing["id"]})
         return {"liked": False}
+    await _require_customer_discoverable_event(event_id)
     await db.likes.insert_one({"id": gen_id("like_"), "event_id": event_id, "user_id": user["id"], "created_at": now_iso()})
     return {"liked": True}
 
@@ -33,12 +42,12 @@ async def my_likes(user=Depends(get_current_user)):
     likes = await db.likes.find({"user_id": user["id"]}, {"_id": 0}).to_list(2000)
     ids = [l["event_id"] for l in likes]
     events = await db.events.find({"id": {"$in": ids}, "status": "published"}, {"_id": 0}).to_list(2000)
-    from event_utils import event_availability, event_card, public_occs
+    from event_utils import event_card
     return {
         "events": [
             event_card(e)
             for e in events
-            if public_occs(e) and event_availability(e) == "active"
+            if is_customer_discoverable(e)
         ]
     }
 
@@ -121,6 +130,7 @@ async def toggle_wishlist(event_id: str, body: WishBody, user=Depends(require_ro
     if existing:
         await db.wishlists.delete_one({"id": existing["id"]})
         return {"wishlisted": False}
+    await _require_customer_discoverable_event(event_id)
     await db.wishlists.insert_one({"id": gen_id("wsh_"), "event_id": event_id, "user_id": user["id"],
                                    "occurrence_id": body.occurrence_id, "notified": False, "created_at": now_iso()})
     return {"wishlisted": True}
@@ -131,11 +141,11 @@ async def my_wishlist(user=Depends(get_current_user)):
     items = await db.wishlists.find({"user_id": user["id"]}, {"_id": 0}).to_list(2000)
     ids = [w["event_id"] for w in items]
     events = await db.events.find({"id": {"$in": ids}, "status": "published"}, {"_id": 0}).to_list(2000)
-    from event_utils import event_availability, event_card, public_occs
+    from event_utils import event_card
     return {
         "events": [
             event_card(e)
             for e in events
-            if public_occs(e) and event_availability(e) == "active"
+            if is_customer_discoverable(e)
         ]
     }

@@ -168,6 +168,14 @@ def public_occs(e):
     ]
 
 
+def is_customer_discoverable(e, now=None):
+    return (
+        e.get("status") == "published"
+        and bool(public_occs(e))
+        and event_availability(e, now) == "active"
+    )
+
+
 def primary_occ(e):
     p = public_occs(e) or occs(e)
     return p[0] if p else {}

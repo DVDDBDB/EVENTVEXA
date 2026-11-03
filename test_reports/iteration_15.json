@@ -1,0 +1,24 @@
+{
+  "summary": "Backend-only testing of the event lifecycle visibility feature (no cron). Ran the main agent's verify_event_visibility.py, which passed. Also wrote a new pytest suite, test_event_visibility_lifecycle.py, with 25 tests that call the public preview URL and use disposable fixtures that clean themselves up. Cases A to H all pass, plus extra edge cases: an event that ended 2 minutes ago in IST is hidden; an event whose occurrences are all inactive (one cancelled, one ended) is hidden; an upcoming private RSVP event is hidden; a multi-occurrence card shows only active cities/dates (city filter on the ended occurrence's city excludes it); booking the ended occurrence of a multi-occurrence event returns 410. My Likes and My Wishlist show only active events. AI customer find returned only the active fixtures A, B and D. Pure helper tests confirm the exact end instant is still active, and that IST default, explicit IANA timezone, naive ends_at and Z ends_at all parse correctly. A check after the run found 0 leftover fixture events, bookings, likes or wishlists.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/events/discovery", "issue": "The 'today' and 'weekend' groups and the date_filter in GET /events use date.today(), which is the server's local date (UTC), not the event's IST date. Around midnight IST, events can land in the wrong group. This does not affect visibility, only grouping."},
+      {"endpoint": "POST /api/events/{id}/like, /wishlist", "issue": "Customers can like or wishlist ended or cancelled events. The like or wishlist entry is created but stays hidden from /me/likes and /me/wishlist. Harmless, but the endpoint could return 404 or 410 for consistency."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_event_visibility_lifecycle.py", "/app/backend/tests/verify_event_visibility.py", "/app/test_reports/pytest/pytest_visibility.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "routes_catalog._published_events caps at 500 events and ai_find caps at 300. Once there are more published events than that, active events could be silently dropped. Consider pushing a coarse date filter into the Mongo query.",
+    "The same visibility predicate (public_occs(e) and event_availability(e) == 'active') is copied in routes_catalog, routes_ai and routes_social twice. Extract one shared helper into event_utils so this stays DRY.",
+    "Public GET /events/{id} for a published event returns every occurrence, including rsvp/invite_only ones. This existed before this change; check that it is intended."
+  ],
+  "updated_files": ["/app/backend/tests/test_event_visibility_lifecycle.py"],
+  "success_rate": {"backend": "100% (25/25 pytest + verify script PASS)", "frontend": "not tested (backend only requested)"},
+  "seed_data_creation": "Only disposable fixtures with the evt_TEST_*/bkg_TEST_*/like_TEST_*/wsh_TEST_* prefixes are created, and they are removed in fixture teardown. A check after the run found 0 left over.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run `cd /app/backend && python -m pytest tests/test_event_visibility_lifecycle.py`. pytest.ini enables xdist, so with -n 0 the module fixture runs once; under xdist each worker creates its own uniquely suffixed fixtures. The suite uses REACT_APP_BACKEND_URL from frontend/.env and Mongo from backend/.env. Credentials are in /app/memory/test_credentials.md."
+}

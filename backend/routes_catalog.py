@@ -1,9 +1,18 @@
 from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from core import db, get_optional_user, get_config
-from event_utils import event_availability, event_card, public_event, public_occs, occs
+from event_utils import (
+    DEFAULT_EVENT_TIMEZONE,
+    event_availability,
+    event_card,
+    is_customer_discoverable,
+    public_event,
+    public_occs,
+    occs,
+)
 
 router = APIRouter()
 
@@ -22,7 +31,7 @@ def _dl_past(deadline):
 
 
 def _date_range(kind, frm=None, to=None):
-    today = date.today()
+    today = datetime.now(ZoneInfo(DEFAULT_EVENT_TIMEZONE)).date()
     if kind == "today":
         return today, today
     if kind == "tomorrow":
@@ -49,7 +58,7 @@ def _has_public(e):
 
 
 def _is_publicly_visible(e):
-    return _has_public(e) and event_availability(e) == "active"
+    return _has_public(e) and event_availability(e) == "active" and is_customer_discoverable(e)
 
 
 def _matches_city(card, city):
@@ -90,7 +99,7 @@ async def discovery(city: Optional[str] = None):
     events = [e for e in await _published_events() if _is_publicly_visible(e)]
     cards = [event_card(e) for e in events]
     cards = [c for c in cards if _matches_city(c, city)]
-    today = date.today()
+    today = datetime.now(ZoneInfo(DEFAULT_EVENT_TIMEZONE)).date()
     ws, we = _date_range("weekend")
 
     def in_range(c, s, e):

@@ -226,6 +226,21 @@ def main():
                 )
                 assert_status(response, expected, f"{text} event {endpoint} must be blocked")
 
+        for fixture in (cancelled, completed):
+            like = requests.post(
+                f"{API}/events/{fixture['id']}/like",
+                headers=customer_headers,
+                timeout=20,
+            )
+            assert_status(like, 404, "inactive event must not be newly liked")
+            wishlist = requests.post(
+                f"{API}/events/{fixture['id']}/wishlist",
+                json={"occurrence_id": fixture["occurrences"][0]["id"]},
+                headers=customer_headers,
+                timeout=20,
+            )
+            assert_status(wishlist, 404, "inactive event must not be newly wishlisted")
+
         listing = requests.get(f"{API}/events", timeout=20)
         assert_status(listing, 200, "public event list")
         listed_ids = {event["id"] for event in listing.json()["events"]}

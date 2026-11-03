@@ -10,6 +10,7 @@ from event_utils import (
     event_capacity,
     event_sold,
     event_dates,
+    is_customer_discoverable,
     public_occs,
 )
 from routes_organizer import _norm_event, compute_analytics
@@ -28,7 +29,9 @@ async def ai_find(body: FindBody, user=Depends(get_current_user)):
     events = [
         e
         for e in events
-        if public_occs(e) and event_availability(e) == "active"
+        if public_occs(e)
+        and event_availability(e) == "active"
+        and is_customer_discoverable(e)
     ]
     if body.city and body.city.lower() != "all":
         events = [e for e in events if body.city in [o.get("city") for o in public_occs(e)]]
