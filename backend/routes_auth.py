@@ -94,6 +94,11 @@ def _otp_hash(code):
     return hashlib.sha256(str(code).strip().encode("utf-8")).hexdigest()
 
 
+def _ensure_login_allowed(user):
+    if user.get("status") in ("blocked", "suspended"):
+        raise HTTPException(403, "This account is not permitted to sign in.")
+
+
 async def _issue_otp(identifier, purpose, channel, name="", email=None, send=True):
     cfg = await get_config()
     code = gen_otp()
@@ -210,6 +215,9 @@ async def verify_email_otp(body: OTPVerifyBody):
     user = await db.users.find_one({"email": email})
     if not user:
         raise HTTPException(404, "Account not found")
+    _ensure_login_allowed(user)
+    if user.get("status") != "pending_verification" or user.get("email_verified"):
+        raise HTTPException(400, "Email verification is not available for this account.")
     await _verify_otp(email, "email_verify", body.otp)
     updates = {"email_verified": True, "status": "active", "updated_at": now_iso()}
     await db.users.update_one({"id": user["id"]}, {"$set": updates})
@@ -250,6 +258,10 @@ async def resend_otp(body: ResendBody):
         if body.purpose == "password_reset":
             return reset_response
         raise HTTPException(404, "Account not found")
+    if body.purpose == "email_verify":
+        _ensure_login_allowed(user)
+        if user.get("status") != "pending_verification" or user.get("email_verified"):
+            raise HTTPException(400, "Email verification is not available for this account.")
     last = await db.otps.find_one({"identifier": email, "purpose": body.purpose}, sort=[("created_at", -1)])
     if last:
         if now().timestamp() - last.get("last_sent_ts", 0) < cfg["otp"]["resend_cooldown_seconds"]:
@@ -857,8 +869,7 @@ async def mobile_login_request(body: MobileReqBody):
     user = await db.users.find_one({"mobile": mobile})
     if not user:
         raise HTTPException(404, "No account is linked to this mobile number. Please sign up or use email login.")
-    if user.get("status") in ("blocked", "suspended"):
-        raise HTTPException(403, "Your account has been blocked. Contact support.")
+    _ensure_login_allowed(user)
     cfg = await get_config()
     last = await db.otps.find_one({"identifier": mobile, "purpose": "mobile_login"}, sort=[("created_at", -1)])
     if last and now().timestamp() - last.get("last_sent_ts", 0) < cfg["otp"]["resend_cooldown_seconds"]:
@@ -876,6 +887,7 @@ async def mobile_login_verify(body: MobileVerifyBody):
     user = await db.users.find_one({"mobile": mobile})
     if not user:
         raise HTTPException(404, "Account not found for this mobile number.")
+    _ensure_login_allowed(user)
     await _verify_otp(mobile, "mobile_login", body.otp)
     updates = {"mobile_verified": True, "updated_at": now_iso()}
     if user.get("status") == "pending_verification":

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="4" skipped="0" tests="28" time="13.556" timestamp="2026-11-04T13:11:46.456047+00:00" hostname="agent-env-36271db8-d9e1-4ebb-9edc-fd05409df744"><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_exact_callback_trusted_host" time="0.007" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_unique_nonce_and_ttl_record" time="0.006" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_invalid_state_400[params0]" time="0.266" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_invalid_state_400[params1]" time="0.144" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_invalid_state_400[params2]" time="0.125" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_invalid_state_400[params3]" time="0.162" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_invalid_state_400[params4]" time="0.147" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_invalid_state_400[params5]" time="0.142" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_forged_and_expired_400" time="0.588" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_valid_cancel_deeplink_one_time" time="1.010" /><testcase classname="tests.test_iter28_final_verdict.TestOAuthState" name="test_invalid_state_does_not_consume_valid" time="0.364" /><testcase classname="tests.test_iter28_final_verdict.TestExchange" name="test_active_exchange_fresh_jwt_once" time="0.654" /><testcase classname="tests.test_iter28_final_verdict.TestExchange" name="test_expired_used_bogus_missing" time="0.893" /><testcase classname="tests.test_iter28_final_verdict.TestExchange" name="test_denied_status_exchange[blocked]" time="0.351" /><testcase classname="tests.test_iter28_final_verdict.TestExchange" name="test_denied_status_exchange[suspended]" time="0.375" /><testcase classname="tests.test_iter28_final_verdict.TestExchange" name="test_ttl_indexes_and_no_token_at_rest" time="0.002" /><testcase classname="tests.test_iter28_final_verdict.TestStatusDenial" name="test_password_and_me[blocked]" time="0.710" /><testcase classname="tests.test_iter28_final_verdict.TestStatusDenial" name="test_password_and_me[suspended]" time="0.702" /><testcase classname="tests.test_iter28_final_verdict.TestStatusDenial" name="test_email_otp_verify_cannot_reactivate[blocked]" time="0.574"><failure message="AssertionError: blocked user was changed to 'active' via verify-email-otp&#10;assert 'active' == 'blocked'&#10;  &#10;  - blocked&#10;  + active">self = &lt;test_iter28_final_verdict.TestStatusDenial object at 0xfbce2be45410&gt;
+status = 'blocked'
+
+    @pytest.mark.parametrize("status", ["blocked", "suspended"])
+    def test_email_otp_verify_cannot_reactivate(self, status):
+        """A denied user holding a valid email_verify OTP must not be reactivated or get a token."""
+        uid, email = _user(status, email_verified=False)
+        code = _otp(email, "email_verify")
+        r = requests.post(f"{PUBLIC}/auth/verify-email-otp", json={"email": email, "otp": code})
+        after = DB.users.find_one({"id": uid})["status"]
+        print(f"verify-email-otp {status}: http={r.status_code} status_after={after}")
+&gt;       assert after == status, f"{status} user was changed to '{after}' via verify-email-otp"
+E       AssertionError: blocked user was changed to 'active' via verify-email-otp
+E       assert 'active' == 'blocked'
+E         
+E         - blocked
+E         + active
+
+tests/test_iter28_final_verdict.py:208: AssertionError</failure></testcase><testcase classname="tests.test_iter28_final_verdict.TestStatusDenial" name="test_email_otp_verify_cannot_reactivate[suspended]" time="0.464"><failure message="AssertionError: suspended user was changed to 'active' via verify-email-otp&#10;assert 'active' == 'suspended'&#10;  &#10;  - suspended&#10;  + active">self = &lt;test_iter28_final_verdict.TestStatusDenial object at 0xfbce2be4e910&gt;
+status = 'suspended'
+
+    @pytest.mark.parametrize("status", ["blocked", "suspended"])
+    def test_email_otp_verify_cannot_reactivate(self, status):
+        """A denied user holding a valid email_verify OTP must not be reactivated or get a token."""
+        uid, email = _user(status, email_verified=False)
+        code = _otp(email, "email_verify")
+        r = requests.post(f"{PUBLIC}/auth/verify-email-otp", json={"email": email, "otp": code})
+        after = DB.users.find_one({"id": uid})["status"]
+        print(f"verify-email-otp {status}: http={r.status_code} status_after={after}")
+&gt;       assert after == status, f"{status} user was changed to '{after}' via verify-email-otp"
+E       AssertionError: suspended user was changed to 'active' via verify-email-otp
+E       assert 'active' == 'suspended'
+E         
+E         - suspended
+E         + active
+
+tests/test_iter28_final_verdict.py:208: AssertionError</failure></testcase><testcase classname="tests.test_iter28_final_verdict.TestStatusDenial" name="test_mobile_otp_verify_denied[blocked]" time="0.350"><failure message="assert (200 == 403)&#10; +  where 200 = &lt;Response [200]&gt;.status_code">self = &lt;test_iter28_final_verdict.TestStatusDenial object at 0xfbce2be4f2d0&gt;
+status = 'blocked'
+
+    @pytest.mark.parametrize("status", ["blocked", "suspended"])
+    def test_mobile_otp_verify_denied(self, status):
+        mobile = f"+9199{uuid.uuid4().int % 10**8:08d}"
+        uid, _ = _user(status, mobile=mobile)
+        code = _otp(mobile, "mobile_login")
+        r = requests.post(f"{PUBLIC}/auth/mobile/verify", json={"mobile": mobile, "otp": code})
+        print(f"mobile/verify {status}: http={r.status_code}")
+&gt;       assert r.status_code == 403 and "token" not in r.text
+E       assert (200 == 403)
+E        +  where 200 = &lt;Response [200]&gt;.status_code
+
+tests/test_iter28_final_verdict.py:218: AssertionError</failure></testcase><testcase classname="tests.test_iter28_final_verdict.TestStatusDenial" name="test_mobile_otp_verify_denied[suspended]" time="0.345"><failure message="assert (200 == 403)&#10; +  where 200 = &lt;Response [200]&gt;.status_code">self = &lt;test_iter28_final_verdict.TestStatusDenial object at 0xfbce2be4f410&gt;
+status = 'suspended'
+
+    @pytest.mark.parametrize("status", ["blocked", "suspended"])
+    def test_mobile_otp_verify_denied(self, status):
+        mobile = f"+9199{uuid.uuid4().int % 10**8:08d}"
+        uid, _ = _user(status, mobile=mobile)
+        code = _otp(mobile, "mobile_login")
+        r = requests.post(f"{PUBLIC}/auth/mobile/verify", json={"mobile": mobile, "otp": code})
+        print(f"mobile/verify {status}: http={r.status_code}")
+&gt;       assert r.status_code == 403 and "token" not in r.text
+E       assert (200 == 403)
+E        +  where 200 = &lt;Response [200]&gt;.status_code
+
+tests/test_iter28_final_verdict.py:218: AssertionError</failure></testcase><testcase classname="tests.test_iter28_final_verdict.TestDraftScope" name="test_staff_draft_event_denied_everywhere" time="1.658" /><testcase classname="tests.test_iter28_final_verdict.TestDraftScope" name="test_kiosk_login_draft_denied" time="0.178" /><testcase classname="tests.test_iter28_final_verdict.TestDraftScope" name="test_unpublish_after_token_denies_staff_and_kiosk" time="2.111" /><testcase classname="tests.test_iter28_final_verdict.TestDraftScope" name="test_staff_events_safe_fields" time="0.233" /><testcase classname="tests.test_iter28_final_verdict.TestDraftScope" name="test_concurrent_idempotency_gate_and_legacy" time="0.762" /><testcase classname="tests.test_iter28_final_verdict" name="test_no_leftovers_precheck" time="0.006" /></testsuite></testsuites>
