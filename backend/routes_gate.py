@@ -45,6 +45,16 @@ async def _checker_event(event_id, checker):
     return event
 
 
+async def _active_gate_staff(checker):
+    checker_id = checker.get("sub") or checker.get("id")
+    if not checker_id or checker_id == "shared":
+        raise HTTPException(403, "A gate staff session is required.")
+    staff = await db.checkers.find_one({"id": checker_id, "active": True}, {"_id": 0})
+    if not staff:
+        raise HTTPException(403, "Gate staff access is no longer active.")
+    return staff
+
+
 async def _checker_scan(event, code, checkpoint_id, checker):
     allowed_checkpoints = checker.get("checkpoint_ids") or None
     allowed_categories = None
@@ -146,6 +156,45 @@ async def list_gate_staff(
         {"_id": 0, "pin": 0},
     ).sort("created_at", -1).to_list(200)
     return {"staff": staff}
+
+
+@router.get("/gate/staff/events")
+async def gate_staff_events(checker=Depends(get_current_checker)):
+    staff = await _active_gate_staff(checker)
+    event_ids = staff.get("event_ids") or []
+    events = await db.events.find({"id": {"$in": event_ids}}, {"_id": 0}).to_list(200)
+    allowed_checkpoints = set(staff.get("checkpoint_ids") or [])
+    safe_events = []
+    for event in events:
+        safe_events.append({
+            "id": event["id"],
+            "title": event.get("title"),
+            "banner": event.get("banner"),
+            "status": event.get("status"),
+            "occurrences": [
+                {
+                    "id": occurrence.get("id"),
+                    "label": occurrence.get("label"),
+                    "date": occurrence.get("date"),
+                    "time": occurrence.get("time"),
+                    "venue": occurrence.get("venue"),
+                    "city": occurrence.get("city"),
+                    "status": occurrence.get("status"),
+                }
+                for occurrence in event.get("occurrences", [])
+            ],
+            "checkpoints": [
+                {"id": checkpoint.get("id"), "name": checkpoint.get("name")}
+                for checkpoint in event.get("checkpoints", [])
+                if not allowed_checkpoints or checkpoint.get("id") in allowed_checkpoints
+            ],
+            "assigned_checkpoint_ids": [
+                checkpoint_id
+                for checkpoint_id in staff.get("checkpoint_ids") or []
+                if checkpoint_id in {item.get("id") for item in event.get("checkpoints", [])}
+            ],
+        })
+    return {"events": safe_events}
 
 
 class GateScanBody(BaseModel):

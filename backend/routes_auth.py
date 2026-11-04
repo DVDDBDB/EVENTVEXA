@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException, Depends, Request
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 import re
@@ -9,11 +10,14 @@ import base64
 import hashlib
 import logging
 import httpx
+import jwt
+from pymongo import ReturnDocument
+from urllib.parse import urlencode
 
 logger = logging.getLogger("eventra.auth")
 
 from core import (db, gen_id, now, now_iso, get_config, get_current_user, create_token,
-                  hash_password, verify_password, audit_log, clean, gen_otp)
+                  get_jwt_secret, hash_password, verify_password, audit_log, clean, gen_otp)
 from email_service import send_otp_email, send_generic_email
 
 router = APIRouter()
@@ -54,6 +58,10 @@ class GoogleBody(BaseModel):
     redirect_uri: Optional[str] = None
     id_token: Optional[str] = None
     role: Optional[str] = None
+
+
+class MobileGoogleExchangeBody(BaseModel):
+    code: str
 
 
 class ForgotBody(BaseModel):
@@ -303,6 +311,136 @@ async def login(body: LoginBody, request: Request):
 
 
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_MOBILE_STATE_TTL_SECONDS = 600
+GOOGLE_MOBILE_EXCHANGE_TTL_SECONDS = 120
+
+
+def _mobile_google_callback_url(request: Request):
+    forwarded_proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    forwarded_host = request.headers.get("x-forwarded-host", request.headers.get("host", ""))
+    scheme = forwarded_proto.split(",")[0].strip()
+    host = forwarded_host.split(",")[0].strip()
+    if not scheme or not host:
+        raise HTTPException(503, "Google sign-in is not configured. Please contact the administrator.")
+    # REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+    return f"{scheme}://{host}/api/auth/google/mobile/callback"
+
+
+def _create_mobile_google_state(role):
+    nonce = gen_id("gstate_")
+    payload = {
+        "type": "google_mobile_oauth",
+        "role": role if role in ("customer", "organizer") else "customer",
+        "nonce": nonce,
+        "exp": now().timestamp() + GOOGLE_MOBILE_STATE_TTL_SECONDS,
+    }
+    return payload, jwt.encode(payload, get_jwt_secret(), algorithm="HS256")
+
+
+async def _consume_mobile_google_state(state):
+    try:
+        payload = jwt.decode(state, get_jwt_secret(), algorithms=["HS256"])
+    except jwt.InvalidTokenError:
+        raise HTTPException(400, "Invalid or expired Google OAuth state.")
+    if payload.get("type") != "google_mobile_oauth":
+        raise HTTPException(400, "Invalid Google OAuth state.")
+    state_record = await db.mobile_google_states.find_one_and_update(
+        {
+            "nonce": payload.get("nonce"),
+            "used": False,
+            "expires_ts": {"$gte": now().timestamp()},
+        },
+        {"$set": {"used": True, "used_at": now_iso()}},
+        projection={"_id": 0},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not state_record:
+        raise HTTPException(400, "Invalid or expired Google OAuth state.")
+    return payload
+
+
+def _mobile_oauth_redirect(params):
+    return RedirectResponse(f"eventra://oauth?{urlencode(params)}", status_code=302)
+
+
+@router.get("/auth/google/mobile/start")
+async def google_mobile_start(request: Request, role: Optional[str] = None):
+    client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    if not client_id or not os.environ.get("GOOGLE_CLIENT_SECRET"):
+        raise HTTPException(503, "Google sign-in is not configured. Please contact the administrator.")
+    callback_url = _mobile_google_callback_url(request)
+    state_payload, state = _create_mobile_google_state(role)
+    await db.mobile_google_states.insert_one({
+        "id": gen_id("gstr_"),
+        "nonce": state_payload["nonce"],
+        "used": False,
+        "expires_ts": now().timestamp() + GOOGLE_MOBILE_STATE_TTL_SECONDS,
+        "created_at": now_iso(),
+    })
+    params = {
+        "client_id": client_id,
+        "redirect_uri": callback_url,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "prompt": "select_account",
+    }
+    return RedirectResponse(
+        f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}",
+        status_code=307,
+    )
+
+
+@router.get("/auth/google/mobile/callback")
+async def google_mobile_callback(
+    request: Request,
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+):
+    if not state:
+        raise HTTPException(400, "Missing Google OAuth state.")
+    state_payload = await _consume_mobile_google_state(state)
+    if error or not code:
+        return _mobile_oauth_redirect({"error": "google_sign_in_cancelled"})
+    result = await google_auth(
+        GoogleBody(
+            code=code,
+            redirect_uri=_mobile_google_callback_url(request),
+            role=state_payload.get("role"),
+        )
+    )
+    exchange_code = gen_id("gex_")
+    await db.mobile_google_exchanges.insert_one({
+        "id": gen_id("gexr_"),
+        "code": exchange_code,
+        "token": result["token"],
+        "user_id": result["user"]["id"],
+        "used": False,
+        "expires_ts": now().timestamp() + GOOGLE_MOBILE_EXCHANGE_TTL_SECONDS,
+        "created_at": now_iso(),
+    })
+    return _mobile_oauth_redirect({"code": exchange_code})
+
+
+@router.post("/auth/google/mobile/exchange")
+async def google_mobile_exchange(body: MobileGoogleExchangeBody):
+    exchange = await db.mobile_google_exchanges.find_one_and_update(
+        {
+            "code": body.code,
+            "used": False,
+            "expires_ts": {"$gte": now().timestamp()},
+        },
+        {"$set": {"used": True, "used_at": now_iso()}},
+        projection={"_id": 0},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not exchange:
+        raise HTTPException(400, "Invalid or expired Google mobile exchange code.")
+    user = await db.users.find_one({"id": exchange["user_id"]}, {"_id": 0})
+    if not user:
+        raise HTTPException(401, "Google session is no longer available.")
+    return {"token": exchange["token"], "user": _public_user(user)}
 
 
 def _decode_id_token(token: str) -> dict:

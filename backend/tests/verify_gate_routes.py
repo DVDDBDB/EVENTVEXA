@@ -136,6 +136,13 @@ def main():
         assert checker_login.status_code == 200, checker_login.text
         checker_headers = {"Authorization": f"Bearer {checker_login.json()['token']}"}
 
+        staff_events = request("GET", "/gate/staff/events", headers=checker_headers)
+        assert staff_events.status_code == 200, staff_events.text
+        returned_events = staff_events.json()["events"]
+        assert [item["id"] for item in returned_events] == [event_id]
+        assert returned_events[0]["assigned_checkpoint_ids"] == [checkpoint_id]
+        assert "organizer_id" not in returned_events[0]
+
         qr_scan = request(
             "POST",
             "/gate/scan/qr",
