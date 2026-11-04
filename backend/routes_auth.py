@@ -404,7 +404,7 @@ async def google_mobile_callback(
         raise HTTPException(400, "Missing Google OAuth state.")
     state_payload = await _consume_mobile_google_state(state)
     if error or not code:
-        return _mobile_oauth_redirect({"error": "google_sign_in_cancelled"})
+        return _mobile_oauth_redirect({"error": "google_sign_in_failed"})
     try:
         result = await google_auth(
             GoogleBody(
@@ -448,6 +448,8 @@ async def google_mobile_exchange(body: MobileGoogleExchangeBody):
     user = await db.users.find_one({"id": exchange["user_id"]}, {"_id": 0})
     if not user:
         raise HTTPException(401, "Google session is no longer available.")
+    if user.get("status") in ("blocked", "suspended"):
+        raise HTTPException(403, "This account is not permitted to sign in.")
     token = create_token(user["id"], user["role"], user["email"])
     return {"token": token, "user": _public_user(user)}
 
@@ -515,6 +517,8 @@ async def google_auth(body: GoogleBody):
         raise HTTPException(401, "Google account has no email.")
     user = await db.users.find_one({"email": email})
     if user:
+        if user.get("status") in ("blocked", "suspended"):
+            raise HTTPException(403, "This account is not permitted to sign in.")
         await db.users.update_one({"id": user["id"]}, {"$set": {
             "google_linked": True, "email_verified": True,
             "status": "active" if user.get("status") == "pending_verification" else user.get("status", "active"),
@@ -589,6 +593,8 @@ async def google_id_token_login(body: GoogleIdTokenBody):
         raise HTTPException(401, "Google account has no email.")
     user = await db.users.find_one({"email": email})
     if user:
+        if user.get("status") in ("blocked", "suspended"):
+            raise HTTPException(403, "This account is not permitted to sign in.")
         await db.users.update_one({"id": user["id"]}, {"$set": {
             "google_linked": True, "email_verified": True,
             "status": "active" if user.get("status") == "pending_verification" else user.get("status", "active"),

@@ -45,6 +45,20 @@ def _scan_response(ticket, checkpoint, access_names, status, message):
     }
 
 
+async def _current_checker_scope(checker):
+    checker_id = checker.get("sub") or checker.get("id")
+    if not checker_id or checker_id == "shared":
+        return {
+            "event_ids": checker.get("event_ids", []),
+            "checkpoint_ids": checker.get("checkpoint_ids", []),
+            "category_names": [],
+        }
+    staff = await db.checkers.find_one({"id": checker_id, "active": True}, {"_id": 0})
+    if not staff:
+        raise HTTPException(403, "Checker access is no longer active.")
+    return staff
+
+
 async def perform_scan(event: dict, raw_code: str, checkpoint_id: str, scanner: str,
                        allowed_checkpoints=None, allowed_categories=None):
     """Core scan validation, shared by checker + organizer scanning."""
@@ -155,9 +169,10 @@ async def checker_login(body: CheckerLogin):
 
 @router.get("/checkin/context")
 async def checker_context(checker=Depends(get_current_checker)):
-    event_ids = checker.get("event_ids", [])
+    scope = await _current_checker_scope(checker)
+    event_ids = scope.get("event_ids", [])
     events = await db.events.find({"id": {"$in": event_ids}}, {"_id": 0}).to_list(50)
-    allowed_cp = checker.get("checkpoint_ids", [])
+    allowed_cp = scope.get("checkpoint_ids", [])
     out = []
     for e in events:
         cps = e.get("checkpoints", [])
@@ -178,25 +193,26 @@ class ScanBody(BaseModel):
 
 @router.post("/checkin/scan")
 async def checker_scan(body: ScanBody, checker=Depends(get_current_checker)):
-    if body.event_id not in checker.get("event_ids", []):
+    scope = await _current_checker_scope(checker)
+    if body.event_id not in scope.get("event_ids", []):
         raise HTTPException(403, "You are not assigned to this event.")
     event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
     if not event:
         raise HTTPException(404, "Event not found.")
-    allowed_cp = checker.get("checkpoint_ids") or None
-    allowed_cats = None
-    cid = checker.get("sub") or checker.get("id")
-    if cid and cid != "shared":
-        cdoc = await db.checkers.find_one({"id": cid}, {"_id": 0, "category_names": 1})
-        allowed_cats = (cdoc or {}).get("category_names") or None
+    allowed_cp = scope.get("checkpoint_ids") or None
+    allowed_cats = scope.get("category_names") or None
     return await perform_scan(event, body.code, body.checkpoint_id, checker.get("name", "checker"),
                               allowed_cp, allowed_cats)
 
 
 @router.get("/checkin/stats")
 async def checker_stats(event_id: str, checkpoint_id: Optional[str] = None, checker=Depends(get_current_checker)):
-    if event_id not in checker.get("event_ids", []):
+    scope = await _current_checker_scope(checker)
+    if event_id not in scope.get("event_ids", []):
         raise HTTPException(403, "Not assigned to this event.")
+    allowed_cp = scope.get("checkpoint_ids") or []
+    if checkpoint_id and allowed_cp and checkpoint_id not in allowed_cp:
+        raise HTTPException(403, "You are not assigned to this checkpoint.")
     total = await db.tickets.count_documents({"event_id": event_id, "status": "valid"})
     checked = await db.tickets.count_documents(
         {"event_id": event_id, "status": "valid", "checked_in": True}

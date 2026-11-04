@@ -118,7 +118,7 @@ class TestMobileCallback:
         assert r.status_code == 302
         loc = urlparse(r.headers["location"])
         assert loc.scheme == "eventra" and loc.netloc == "oauth"
-        assert parse_qs(loc.query)["error"] == ["google_sign_in_cancelled"]
+        assert parse_qs(loc.query)["error"] == ["google_sign_in_failed"]
         replay = requests.get(f"{PUBLIC}/auth/google/mobile/callback",
                               params={"error": "access_denied", "state": state}, allow_redirects=False)
         assert replay.status_code == 400

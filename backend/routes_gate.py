@@ -65,11 +65,9 @@ async def _checker_scan(event, code, checkpoint_id, checker):
     allowed_categories = None
     checker_id = checker.get("sub") or checker.get("id")
     if checker_id and checker_id != "shared":
-        checker_doc = await db.checkers.find_one(
-            {"id": checker_id},
-            {"_id": 0, "category_names": 1},
-        )
-        allowed_categories = (checker_doc or {}).get("category_names") or None
+        staff = await _active_gate_staff(checker)
+        allowed_checkpoints = staff.get("checkpoint_ids") or None
+        allowed_categories = staff.get("category_names") or None
     return await perform_scan(
         event,
         code,
@@ -238,7 +236,11 @@ async def gate_live_activity(
     checker=Depends(get_current_checker),
 ):
     event = await _checker_event(event_id, checker)
+    checker_id = checker.get("sub") or checker.get("id")
     allowed_checkpoints = set(checker.get("checkpoint_ids") or [])
+    if checker_id and checker_id != "shared":
+        staff = await _active_gate_staff(checker)
+        allowed_checkpoints = set(staff.get("checkpoint_ids") or [])
     tickets = await db.tickets.find(
         {"event_id": event["id"], "status": "valid", "checked_in": True},
         {"_id": 0},
@@ -273,7 +275,11 @@ async def gate_camera_test(body: CameraTestBody, checker=Depends(get_current_che
     checkpoint = checkpoints.get(body.checkpoint_id)
     if not checkpoint:
         raise HTTPException(400, "Unknown checkpoint for this event.")
+    checker_id = checker.get("sub") or checker.get("id")
     allowed_checkpoints = checker.get("checkpoint_ids") or []
+    if checker_id and checker_id != "shared":
+        staff = await _active_gate_staff(checker)
+        allowed_checkpoints = staff.get("checkpoint_ids") or []
     if allowed_checkpoints and body.checkpoint_id not in allowed_checkpoints:
         raise HTTPException(403, "You are not authorised to use this checkpoint.")
     return {
