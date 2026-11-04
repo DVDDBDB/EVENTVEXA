@@ -44,7 +44,10 @@ async def _checker_event(event_id, checker):
         event_ids = staff.get("event_ids", [])
     if event_id not in event_ids:
         raise HTTPException(403, "You are not assigned to this event.")
-    event = await db.events.find_one({"id": event_id}, {"_id": 0})
+    event = await db.events.find_one(
+        {"id": event_id, "status": "published"},
+        {"_id": 0},
+    )
     if not event:
         raise HTTPException(404, "Event not found.")
     return event

@@ -160,7 +160,10 @@ async def checker_login(body: CheckerLogin):
         return {"token": token, "checker": {"name": checker["name"], "mode": "staff"}}
     # event kiosk mode
     code = (body.event_code or "").strip().upper()
-    event = await db.events.find_one({"checkin_code": code}, {"_id": 0})
+    event = await db.events.find_one(
+        {"checkin_code": code, "status": "published"},
+        {"_id": 0},
+    )
     if not event or event.get("checkin_pin") != pin:
         raise HTTPException(401, "Invalid event code or PIN.")
     token = create_checker_token("shared", "Gate Staff", event["organizer_id"], [event["id"]], [])
@@ -171,7 +174,10 @@ async def checker_login(body: CheckerLogin):
 async def checker_context(checker=Depends(get_current_checker)):
     scope = await _current_checker_scope(checker)
     event_ids = scope.get("event_ids", [])
-    events = await db.events.find({"id": {"$in": event_ids}}, {"_id": 0}).to_list(50)
+    events = await db.events.find(
+        {"id": {"$in": event_ids}, "status": "published"},
+        {"_id": 0},
+    ).to_list(50)
     allowed_cp = scope.get("checkpoint_ids", [])
     out = []
     for e in events:
@@ -179,7 +185,7 @@ async def checker_context(checker=Depends(get_current_checker)):
         if allowed_cp:
             cps = [c for c in cps if c["id"] in allowed_cp]
         out.append({"id": e["id"], "title": e["title"], "banner": e.get("banner"),
-                    "checkpoints": cps or e.get("checkpoints", []),
+                    "checkpoints": cps,
                     "occurrences": [{"id": o["id"], "label": o.get("label"), "date": o.get("date"),
                                      "city": o.get("city"), "venue": o.get("venue")} for o in occs(e)]})
     return {"name": checker.get("name"), "events": out, "checkpoint_ids": allowed_cp}
@@ -196,7 +202,10 @@ async def checker_scan(body: ScanBody, checker=Depends(get_current_checker)):
     scope = await _current_checker_scope(checker)
     if body.event_id not in scope.get("event_ids", []):
         raise HTTPException(403, "You are not assigned to this event.")
-    event = await db.events.find_one({"id": body.event_id}, {"_id": 0})
+    event = await db.events.find_one(
+        {"id": body.event_id, "status": "published"},
+        {"_id": 0},
+    )
     if not event:
         raise HTTPException(404, "Event not found.")
     allowed_cp = scope.get("checkpoint_ids") or None
@@ -210,6 +219,12 @@ async def checker_stats(event_id: str, checkpoint_id: Optional[str] = None, chec
     scope = await _current_checker_scope(checker)
     if event_id not in scope.get("event_ids", []):
         raise HTTPException(403, "Not assigned to this event.")
+    event = await db.events.find_one(
+        {"id": event_id, "status": "published"},
+        {"_id": 0, "id": 1},
+    )
+    if not event:
+        raise HTTPException(404, "Event not found.")
     allowed_cp = scope.get("checkpoint_ids") or []
     if checkpoint_id and allowed_cp and checkpoint_id not in allowed_cp:
         raise HTTPException(403, "You are not assigned to this checkpoint.")

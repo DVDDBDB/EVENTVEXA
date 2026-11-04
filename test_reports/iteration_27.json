@@ -1,0 +1,36 @@
+{
+  "summary": "Final backend-only verification for the EventVexa Android production release. Nothing was deployed and no source code was changed. New suite tests/test_final_android_iter27.py: 23/23 pass, both serially (-n 0) and with the configured xdist workers. Regression suites test_iter26_staff_scope_google_status, test_android_release_iter25, test_android_compat_iter24, test_gate_routes and test_checkin_idempotency: 64/64 pass. verify_android_compatibility.py and verify_gate_routes.py both PASS. Verified: (1) /auth/google/mobile/start returns 307 to Google with redirect_uri exactly https://eventvexa.com/api/auth/google/mobile/callback. This holds for Host=eventvexa.com and for X-Forwarded-Host 'eventvexa.com, proxy' with proto 'https, http' (the first value is used). The URL contains no client_secret. The public preview ingress overwrites a client-supplied X-Forwarded-Host, so the host cannot be spoofed there. (2) State is an HS256 JWT with type google_mobile_oauth, exp at most 600s away and a DB nonce record. These states are rejected with 400: wrong signing key, wrong type, a signed JWT that has expired, an expired DB record, a purged record, and a replay after a cancel. (3) Callback, with Google mocked in-process and no network: an active or new user gets 302 eventra://oauth?code=gex_. A blocked or suspended user gets 302 eventra://oauth?error=google_sign_in_failed, the user record is not touched and no exchange record is created. Cancel (error param) and a valid state with no code give google_sign_in_failed. The exchange record holds only id, code, user_id, used, expires_ts, expires_at, created_at and used_at, with no token or JWT. Exchange is one-time (replay gives 400), a bogus code gives 400, and a user blocked between callback and exchange gets 403. POST /auth/google (code flow and id_token flow) and /auth/google/id-token return 403 for blocked and suspended users, leave the record unchanged, and work for active users. (4) /gate/staff/events lists only assigned published events and only the DB-assigned checkpoints. Unpublishing an event, changing checkpoints or unassigning an event after the token was issued shows up immediately. No sensitive keys are returned (organizer_id, pin, checkin_pin, checkin_code, categories, price, revenue, email). A kiosk token gets 403. (5) Deactivating or deleting staff after the token was issued gives 403 on gate qr, manual, camera, activity and staff/events, and on legacy checkin/context, scan and stats. Unassigning the event gives 403 on all gate and legacy scan/stats calls, and context lists only the current events. Revoking a checkpoint gives 403 on qr, manual, camera, legacy scan and legacy stats; activity hides scans at the revoked checkpoint and context shows only the current checkpoint. Revoking a category gives CATEGORY_NOT_AUTHORIZED on gate and legacy scan. No ticket is modified when a request is denied. (6) Scans are idempotent across gate and legacy routes: the second scan returns already_checked_in with a single scans entry, and stats are correct. (7) Leftover check is 0: no TEST users, events, tickets, checkers or exchanges remain, no exchange has a token and every state has a date expires_at.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/auth/google/mobile/callback", "issue": "A missing, invalid, forged, expired or replayed state returns HTTP 400 JSON, not an eventra://oauth?error=google_sign_in_failed deep link. This rejection is safe. However, if the requirement is that every outcome deep-links, the Android Custom Tab will show a JSON error page instead of returning to the app. A valid state with an error or a Google failure deep-links correctly."},
+      {"endpoint": "POST /api/gate/scan/qr|manual, /api/checkin/context|scan", "issue": "Staff assigned to a DRAFT event can still scan it (200 checked_in) and see it in /checkin/context. It is hidden only from /gate/staff/events. This was already the behaviour before this change."},
+      {"endpoint": "POST /api/auth/login, /api/auth/msg91/verify, /api/auth/mobile/request, core.get_current_user", "issue": "Carried over from iteration 26: only 'blocked' is denied, not 'suspended', which is inconsistent with the Google paths."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_final_android_iter27.py",
+    "/app/backend/tests/check_iter27_obs.py",
+    "/app/test_reports/pytest/iter27.xml",
+    "/app/test_reports/pytest/iter27_regression.xml"
+  ],
+  "action_items": [
+    "(Optional/Medium) Decide whether the callback should deep-link eventra://oauth?error=google_sign_in_failed when the state is missing or invalid, instead of returning 400 JSON. Keep it non-consuming and safe.",
+    "(Low) Reject gate and legacy scans for events that are not published, or document that this is intentional.",
+    "(Medium, carried over) Apply the 'suspended' status check to password login, OTP login and get_current_user."
+  ],
+  "critical_code_review_comments": [
+    "routes_checkin._current_checker_scope and routes_gate._active_gate_staff duplicate the same DB lookup; extract a shared helper.",
+    "routes_auth.google_auth and google_id_token_login duplicate about 40 lines of find-or-create user logic, and routes_auth.py is 919 lines. Split it or extract the shared logic.",
+    "_mobile_google_callback_url trusts X-Forwarded-Host. This is mitigated by the ingress overwriting the header and by Google's registered redirect URI allow-list.",
+    "Checker PINs are still stored in plaintext. Kiosk tokens are not revoked when the event's PIN or code is rotated."
+  ],
+  "updated_files": ["/app/backend/tests/test_final_android_iter27.py", "/app/backend/tests/check_iter27_obs.py"],
+  "success_rate": {"backend": "100% (87/87 pytest + 2 verify scripts)", "frontend": "not tested (backend only)"},
+  "test_credentials": "Used organizer@eventra.example / Organizer@123 and customer@eventra.example / Customer@123 (via regression suites); admin untouched.",
+  "seed_data_creation": "Only TEST_-prefixed users, events, tickets, checkers, states and exchanges were created, and all were deleted by id. Verified 0 leftovers.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_final_android_iter27.py tests/test_iter26_staff_scope_google_status.py tests/test_android_release_iter25.py tests/test_android_compat_iter24.py tests/test_gate_routes.py tests/test_checkin_idempotency.py -p no:cacheprovider. Google is mocked by patching routes_auth.httpx.AsyncClient in-process with a fresh motor client. check_iter27_obs.py prints the draft-event scan observation, the public-ingress forwarded-host behaviour and the leftover counts."
+}

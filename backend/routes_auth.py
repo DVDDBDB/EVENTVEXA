@@ -293,7 +293,7 @@ async def login(body: LoginBody, request: Request):
                                            {"$inc": {"count": 1}, "$setOnInsert": {"first_ts": now().timestamp()}},
                                            upsert=True)
         raise HTTPException(401, "Invalid email or password.")
-    if user.get("status") == "blocked":
+    if user.get("status") in ("blocked", "suspended"):
         raise HTTPException(403, "Your account has been blocked. Contact support.")
     if user.get("status") == "pending_verification" or not user.get("email_verified"):
         await _issue_otp(email, "email_verify", "email", user.get("name"), email=email)
@@ -736,7 +736,7 @@ async def msg91_verify(body: Msg91Body, request: Request):
     user = await db.users.find_one({"mobile": {"$in": _norm_mobile_candidates(raw_mobile)}}, {"_id": 0})
     if not user:
         raise HTTPException(404, "This mobile number is not registered with EventVerse. Please contact the administrator.")
-    if user.get("status") == "blocked":
+    if user.get("status") in ("blocked", "suspended"):
         raise HTTPException(403, "Your account is blocked. Please contact the administrator.")
     token = create_token(user["id"], user["role"], user.get("email"))
     await db.users.update_one({"id": user["id"]}, {"$set": {"mobile_verified": True, "updated_at": now_iso()}})
@@ -857,7 +857,7 @@ async def mobile_login_request(body: MobileReqBody):
     user = await db.users.find_one({"mobile": mobile})
     if not user:
         raise HTTPException(404, "No account is linked to this mobile number. Please sign up or use email login.")
-    if user.get("status") == "blocked":
+    if user.get("status") in ("blocked", "suspended"):
         raise HTTPException(403, "Your account has been blocked. Contact support.")
     cfg = await get_config()
     last = await db.otps.find_one({"identifier": mobile, "purpose": "mobile_login"}, sort=[("created_at", -1)])
