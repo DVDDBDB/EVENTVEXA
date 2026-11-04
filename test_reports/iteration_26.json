@@ -1,0 +1,38 @@
+{
+  "summary": "Backend-only check of the fixes made after iteration 25 (commit 51b695f). The review request text was garbled, so I tested the last commit's changes in routes_checkin.py, routes_gate.py and routes_auth.py, plus full regression. New suite tests/test_iter26_staff_scope_google_status.py: 11/11 pass. Regression (test_android_release_iter25, test_android_compat_iter24, test_gate_routes, test_checkin_idempotency): 53/53 pass. verify_android_compatibility.py and verify_gate_routes.py both PASS. Verified: (1) The legacy /checkin/context, /checkin/scan and /checkin/stats now use the DB staff record. Deactivated or deleted staff get 403 and nothing is written to the ticket. Staff unassigned after their token was issued get 403 on scan and stats, and context lists only the current events. A checkpoint narrowed after token issue gets 403 on scan and stats and is filtered in context. DB category_names give CATEGORY_NOT_AUTHORIZED. The happy path gives checked_in then already_checked_in, and the stats counts are correct. (2) The gate routes camera/test, scan/qr and scan/manual use the DB checkpoint_ids. A narrowed checkpoint with an old token gets 403, and a widened one with an old restricted token is allowed. (3) Shared kiosk (event mode) still works: login (case-insensitive code), context, scan and stats all work. A different event gets 403, a wrong PIN gets 401, and the kiosk token gets 403 on /gate/staff/events. (4) Google: google_auth (web code flow), /auth/google/id-token and the mobile callback deny blocked and suspended users with 403 or the eventra://oauth?error=google_sign_in_failed redirect, and the user record is not modified. Active users succeed. The mobile exchange returns 403 when the user is suspended between callback and exchange. Cancel now gives google_sign_in_failed through the public URL. Google was mocked in-process (no network). All fixtures were deleted by id; 0 leftovers were found. Frontend was not tested (no web changes in this commit).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/auth/login, core.get_current_user (also mobile OTP login at routes_auth.py:739/860)", "issue": "Status checks are inconsistent. The Google paths now deny 'suspended' users, but password login and existing sessions only block 'blocked'. Confirmed: a suspended user's password login returns 200, and /auth/me with that user's token returns 200 (admin /admin/users/{uid}/suspend sets status='suspended')."},
+      {"endpoint": "GET /api/checkin/context", "issue": "`cps or e.get('checkpoints', [])` falls back to ALL event checkpoints when the staff checkpoint filter yields none for that event. This is display-only, because perform_scan still blocks, but it shows checkpoints the staff cannot use. Pre-existing."},
+      {"endpoint": "GET /api/checkin/context, /checkin/stats", "issue": "Assigned draft or cancelled events are not filtered here, unlike /gate/staff/events. Pre-existing and low priority."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter26_staff_scope_google_status.py",
+    "/app/backend/tests/check_iter26_suspended_obs.py",
+    "/app/test_reports/pytest/iter26.xml",
+    "/app/test_reports/pytest/iter26_regression.xml"
+  ],
+  "action_items": [
+    "(Medium) Decide the policy for 'suspended' and apply it everywhere: password login, mobile OTP login and get_current_user (core.py:113) should deny suspended users like the Google paths do. Otherwise, remove 'suspended' from the Google checks.",
+    "(Low) In /checkin/context, return an empty checkpoint list instead of falling back to all checkpoints when the staff filter matches none.",
+    "(Optional) Exclude draft or cancelled events from /checkin/context, matching /gate/staff/events."
+  ],
+  "critical_code_review_comments": [
+    "routes_checkin._current_checker_scope and routes_gate._active_gate_staff do the same DB lookup: extract one shared helper (DRY).",
+    "Shared kiosk tokens are still JWT-scoped only. Rotating an event's checkin_pin or checkin_code does not revoke kiosk tokens already issued until they expire.",
+    "Checker login compares the PIN as plaintext in Mongo (checkers.pin). Consider hashing it. This is pre-existing."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter26_staff_scope_google_status.py",
+    "/app/backend/tests/check_iter26_suspended_obs.py"
+  ],
+  "success_rate": {"backend": "100% (64/64 pytest + 2 verify scripts)", "frontend": "not tested"},
+  "test_credentials": "Used organizer@eventra.example / Organizer@123 and customer@eventra.example / Customer@123 from /app/memory/test_credentials.md; admin was not modified.",
+  "seed_data_creation": "Only TEST_-prefixed events, tickets, checkers and users were created, and all were deleted by id. Verified 0 leftovers.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter26_staff_scope_google_status.py tests/test_android_release_iter25.py tests/test_android_compat_iter24.py tests/test_gate_routes.py tests/test_checkin_idempotency.py -p no:cacheprovider. Google is mocked by patching routes_auth.httpx.AsyncClient in-process. check_iter26_suspended_obs.py prints the suspended-user password login and /auth/me results; both currently print 200."
+}
