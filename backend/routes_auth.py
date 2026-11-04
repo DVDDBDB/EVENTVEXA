@@ -13,6 +13,7 @@ import httpx
 import jwt
 from pymongo import ReturnDocument
 from urllib.parse import urlencode
+from datetime import timedelta
 
 logger = logging.getLogger("eventra.auth")
 
@@ -375,6 +376,7 @@ async def google_mobile_start(request: Request, role: Optional[str] = None):
         "nonce": state_payload["nonce"],
         "used": False,
         "expires_ts": now().timestamp() + GOOGLE_MOBILE_STATE_TTL_SECONDS,
+        "expires_at": now() + timedelta(seconds=GOOGLE_MOBILE_STATE_TTL_SECONDS),
         "created_at": now_iso(),
     })
     params = {
@@ -403,21 +405,27 @@ async def google_mobile_callback(
     state_payload = await _consume_mobile_google_state(state)
     if error or not code:
         return _mobile_oauth_redirect({"error": "google_sign_in_cancelled"})
-    result = await google_auth(
-        GoogleBody(
-            code=code,
-            redirect_uri=_mobile_google_callback_url(request),
-            role=state_payload.get("role"),
+    try:
+        result = await google_auth(
+            GoogleBody(
+                code=code,
+                redirect_uri=_mobile_google_callback_url(request),
+                role=state_payload.get("role"),
+            )
         )
-    )
+    except HTTPException:
+        return _mobile_oauth_redirect({"error": "google_sign_in_failed"})
+    except Exception:
+        logger.exception("Google mobile OAuth callback failed")
+        return _mobile_oauth_redirect({"error": "google_sign_in_failed"})
     exchange_code = gen_id("gex_")
     await db.mobile_google_exchanges.insert_one({
         "id": gen_id("gexr_"),
         "code": exchange_code,
-        "token": result["token"],
         "user_id": result["user"]["id"],
         "used": False,
         "expires_ts": now().timestamp() + GOOGLE_MOBILE_EXCHANGE_TTL_SECONDS,
+        "expires_at": now() + timedelta(seconds=GOOGLE_MOBILE_EXCHANGE_TTL_SECONDS),
         "created_at": now_iso(),
     })
     return _mobile_oauth_redirect({"code": exchange_code})
@@ -440,7 +448,8 @@ async def google_mobile_exchange(body: MobileGoogleExchangeBody):
     user = await db.users.find_one({"id": exchange["user_id"]}, {"_id": 0})
     if not user:
         raise HTTPException(401, "Google session is no longer available.")
-    return {"token": exchange["token"], "user": _public_user(user)}
+    token = create_token(user["id"], user["role"], user["email"])
+    return {"token": token, "user": _public_user(user)}
 
 
 def _decode_id_token(token: str) -> dict:

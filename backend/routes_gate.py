@@ -37,7 +37,12 @@ async def _managed_event(event_id, user):
 
 
 async def _checker_event(event_id, checker):
-    if event_id not in checker.get("event_ids", []):
+    checker_id = checker.get("sub") or checker.get("id")
+    event_ids = checker.get("event_ids", [])
+    if checker_id and checker_id != "shared":
+        staff = await _active_gate_staff(checker)
+        event_ids = staff.get("event_ids", [])
+    if event_id not in event_ids:
         raise HTTPException(403, "You are not assigned to this event.")
     event = await db.events.find_one({"id": event_id}, {"_id": 0})
     if not event:
@@ -162,7 +167,10 @@ async def list_gate_staff(
 async def gate_staff_events(checker=Depends(get_current_checker)):
     staff = await _active_gate_staff(checker)
     event_ids = staff.get("event_ids") or []
-    events = await db.events.find({"id": {"$in": event_ids}}, {"_id": 0}).to_list(200)
+    events = await db.events.find(
+        {"id": {"$in": event_ids}, "status": "published"},
+        {"_id": 0},
+    ).to_list(200)
     allowed_checkpoints = set(staff.get("checkpoint_ids") or [])
     safe_events = []
     for event in events:

@@ -75,6 +75,10 @@ async def startup():
         await db.reviews.create_index("event_id")
         await db.wishlists.create_index("user_id")
         await db.likes.create_index("user_id")
+        await db.mobile_google_states.create_index("nonce", unique=True)
+        await db.mobile_google_states.create_index("expires_at", expireAfterSeconds=0)
+        await db.mobile_google_exchanges.create_index("code", unique=True)
+        await db.mobile_google_exchanges.create_index("expires_at", expireAfterSeconds=0)
     except Exception as e:
         logger.warning(f"Index setup: {e}")
     await seed.run_seed()

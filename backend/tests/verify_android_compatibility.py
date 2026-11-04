@@ -95,7 +95,8 @@ async def main():
         exchange = await routes_auth.google_mobile_exchange(
             routes_auth.MobileGoogleExchangeBody(code=exchange_code)
         )
-        assert exchange["token"] == "compat-session-token"
+        assert isinstance(exchange["token"], str)
+        assert exchange["token"] != "compat-session-token"
         assert exchange["user"]["id"] == USER_ID
 
         try:
