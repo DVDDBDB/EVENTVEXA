@@ -77,6 +77,10 @@ export function AuthProvider({ children }) {
     const { data } = await api.post("/auth/google/id-token", { id_token, role: role || null });
     return applyAuth(data);
   };
+  const googleMobileExchange = async (code) => {
+    const { data } = await api.post("/auth/google/mobile/exchange", { code });
+    return applyAuth(data);
+  };
   const logout = async () => {
     try { await api.post("/auth/logout"); } catch {}
     await persist(null);
@@ -84,7 +88,23 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, setUser, loading, login, register, verifyOtp, resendOtp, mobileRequest, mobileVerify, googleIdToken, logout, refreshUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        setUser,
+        loading,
+        login,
+        register,
+        verifyOtp,
+        resendOtp,
+        mobileRequest,
+        mobileVerify,
+        googleIdToken,
+        googleMobileExchange,
+        logout,
+        refreshUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

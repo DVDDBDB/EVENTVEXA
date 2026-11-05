@@ -19,6 +19,21 @@
     },
     "android": {
       "package": "com.emergent.tickerphoneapp.a3laqn",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
+          "data": [
+            {
+              "scheme": "eventra",
+              "host": "oauth"
+            }
+          ]
+        }
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#16142E",
         "foregroundImage": "./assets/android-icon-foreground.png"
