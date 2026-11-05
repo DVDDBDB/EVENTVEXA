@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { MapPin, CalendarBlank, Clock, Minus, Plus, Ticket, ShieldCheck, ArrowLeft, Tag, Gift, LockKey, ShareNetwork, HourglassMedium, CheckCircle, Confetti, Heart, BookmarkSimple, Star } from "@phosphor-icons/react";
-import { PageLoader, SmartImage } from "../../components/shared";
+import { PageLoader, SmartImage, StatusBadge } from "../../components/shared";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";

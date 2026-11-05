@@ -51,7 +51,8 @@
     "extra": {
       "apiUrl": "https://eventvexa.com",
       "googleClientId": "40709551994-f90pnscogjp8c36blch1to98h90q03ju.apps.googleusercontent.com",
-      "googleAndroidClientId": "40709551994-5pg27a68fknsnig9p4d4lniubqndiaan.apps.googleusercontent.com",
+      "googleAndroidClientId":
+        "40709551994-5pg27a68fknsnig9p4d4lniubqndiaan.apps.googleusercontent.com",
       "googleIosClientId": ""
     }
   }

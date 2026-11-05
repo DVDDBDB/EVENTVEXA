@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
-import { Alert, Linking } from "react-native";
+import { Alert } from "react-native";
+import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { useAuth } from "../context/AuthContext";
 import { apiErr } from "../api/client";
@@ -31,67 +32,88 @@ async function dismissOAuthBrowser() {
 }
 
 export default function MobileGoogleOAuthLinkHandler() {
-  const { googleMobileExchange } = useAuth();
+  const { googleMobileExchange, loading } = useAuth();
   const handledCodes = useRef(new Set());
+  const initialUrlRead = useRef(false);
+  const pendingUrl = useRef(null);
 
   const handleOAuthUrl = useCallback(
     async (url) => {
-      const { code, error, isCompatibilityOAuth } = parseOAuthUrl(url);
-
-      if (!isCompatibilityOAuth) {
-        return;
-      }
-
-      console.info("[EventVexa OAuth] OAuth deep link received", { url });
-
-      if (error) {
-        await dismissOAuthBrowser();
-        console.warn("[EventVexa OAuth] OAuth callback returned an error", { error });
-        Alert.alert(
-          "Google sign-in failed",
-          "Google sign-in was not completed. Please try again."
-        );
-        return;
-      }
-
-      if (!code) {
-        return;
-      }
-
-      if (handledCodes.current.has(code)) {
-        console.debug("[EventVexa OAuth] exchange code already handled");
-        return;
-      }
-
-      handledCodes.current.add(code);
-      console.info("[EventVexa OAuth] exchange code parsed");
-      await dismissOAuthBrowser();
-      console.info("[EventVexa OAuth] exchange request started");
-
       try {
+        const { code, error, isCompatibilityOAuth } = parseOAuthUrl(url);
+
+        if (!isCompatibilityOAuth) {
+          return;
+        }
+
+        console.info("[EventVexa OAuth] OAuth deep link received", { url });
+
+        if (!code && !error) {
+          return;
+        }
+
+        await dismissOAuthBrowser();
+
+        if (loading) {
+          pendingUrl.current = url;
+          console.debug("[EventVexa OAuth] OAuth link queued until session restore completes");
+          return;
+        }
+
+        if (error) {
+          console.warn("[EventVexa OAuth] OAuth callback returned an error", { error });
+          Alert.alert(
+            "Google sign-in failed",
+            "Google sign-in was not completed. Please try again."
+          );
+          return;
+        }
+
+        if (handledCodes.current.has(code)) {
+          console.debug("[EventVexa OAuth] exchange code already handled");
+          return;
+        }
+
+        handledCodes.current.add(code);
+        console.info("[EventVexa OAuth] exchange code parsed");
+        console.info("[EventVexa OAuth] exchange request started");
         const user = await googleMobileExchange(code);
         console.info("[EventVexa OAuth] exchange request completed", { role: user.role });
         console.info("[EventVexa OAuth] navigation completed", { role: user.role });
       } catch (requestError) {
-        console.error("[EventVexa OAuth] exchange request failed", requestError);
+        console.error("[EventVexa OAuth] OAuth deep-link handling failed", requestError);
         Alert.alert("Google sign-in failed", apiErr(requestError));
       }
     },
-    [googleMobileExchange]
+    [googleMobileExchange, loading]
   );
 
   useEffect(() => {
     let mounted = true;
 
     const handleInitialUrl = async () => {
-      const initialUrl = await Linking.getInitialURL();
+      try {
+        const initialUrl = await Linking.getInitialURL();
 
-      if (mounted && initialUrl) {
-        await handleOAuthUrl(initialUrl);
+        if (mounted && initialUrl) {
+          await handleOAuthUrl(initialUrl);
+        }
+      } catch (error) {
+        console.error("[EventVexa OAuth] initial deep link could not be read", error);
+        Alert.alert("Google sign-in failed", "Could not complete the Google sign-in link.");
       }
     };
 
-    void handleInitialUrl();
+    if (!initialUrlRead.current) {
+      initialUrlRead.current = true;
+      void handleInitialUrl();
+    }
+
+    if (!loading && pendingUrl.current) {
+      const queuedUrl = pendingUrl.current;
+      pendingUrl.current = null;
+      void handleOAuthUrl(queuedUrl);
+    }
 
     const subscription = Linking.addEventListener("url", ({ url }) => {
       void handleOAuthUrl(url);
@@ -101,7 +123,7 @@ export default function MobileGoogleOAuthLinkHandler() {
       mounted = false;
       subscription.remove();
     };
-  }, [handleOAuthUrl]);
+  }, [handleOAuthUrl, loading]);
 
   return null;
 }

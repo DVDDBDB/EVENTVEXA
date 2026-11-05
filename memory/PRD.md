@@ -279,6 +279,17 @@ Full rebrand across web, emails, and mobile. Logo asset (transparent-style PNG/J
 - 2026-11 (live-domain routing check): Confirmed `https://eventvexa.com/api/` is healthy, but
   `GET /api/gate/staff/events` returns 404 there while the current backend returns the expected
   authentication response. The custom domain remains mapped to an older application release.
+- 2026-11 (Android compatibility Google OAuth deep link): Added the app-wide
+  `MobileGoogleOAuthLinkHandler` for the existing `eventra://oauth?code=...` callback. It uses
+  `expo-linking` for cold starts (`getInitialURL`) and resumed apps (`url` listener), closes the
+  browser tab, atomically blocks duplicate client submissions, exchanges the one-time code through
+  `/auth/google/mobile/exchange`, persists the returned EventVexa session, and allows the existing
+  role-based root navigator to open the customer or organizer experience immediately. The Android
+  manifest configuration now explicitly accepts the browsable/default `eventra://oauth` intent while
+  retaining package `com.emergent.tickerphoneapp.a3laqn`. A stale stored-token restore is queued ahead
+  of exchange to prevent it from clearing a fresh session. Verified with cold/resumed/error/dedupe
+  runtime harnesses, safe invalid-code API checks (7 passed, 2 environment skips), and Expo Android
+  bundle export.
 
 ## Testing
 - Backend: 100% pass (curl + testing agent).

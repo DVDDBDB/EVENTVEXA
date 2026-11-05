@@ -1,0 +1,39 @@
+{
+  "summary": "Iteration 30: Android Google mobile OAuth (eventra://oauth) exchange fix. Static + runtime-contract validation (no emulator, no real Google consent, no real code consumed). Config, AuthContext.googleMobileExchange, App.js mounting, logs, dedupe, error alerts, dismissBrowser, and backend invalid-code rejection all verified. CRITICAL BUG FOUND: MobileGoogleOAuthLinkHandler imports Linking from 'react-native' and calls Linking.parse(url) - react-native's Linking has no parse() (only openURL/canOpenURL/openSettings/getInitialURL/sendIntent/addEventListener). Every incoming URL throws 'Linking.parse is not a function' inside handleOAuthUrl (unhandled rejection) BEFORE the receive log, so the exchange is still never called on Android - the original user bug persists. Expo export still bundles fine because it is a runtime TypeError.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "mobile/src/components/MobileGoogleOAuthLinkHandler.js", "issue": "Line 2 `import { Alert, Linking } from \"react-native\"` + line 12 `Linking.parse(url)` -> TypeError: Linking.parse is not a function. Reproduced in Node runtime harness executing the real handler code with a mock matching the react-native Linking API: cold-start (getInitialURL) and resume ('url' event) both produce 0 exchange calls, 0 dismissBrowser, 0 alerts, unhandled rejection '_reactNative.Linking.parse is not a function'. Fix: `import * as Linking from \"expo-linking\"` (expo-linking ~57.0.9 already installed and exports parse, getInitialURL, addEventListener) and keep `import { Alert } from \"react-native\"`. Wrap handleOAuthUrl body in try/catch so parse failures surface as Alert instead of silent rejection.", "selector": "n/a (native)", "priority": "CRITICAL"},
+      {"component": "MobileGoogleOAuthLinkHandler useEffect", "issue": "googleMobileExchange is not memoized in AuthProvider, so handleOAuthUrl/useEffect re-run on every AuthProvider render (loading->false, setUser...). Each re-run calls getInitialURL() again; code links are deduped by handledCodes, but a cold-start eventra://oauth?error=... link is NOT deduped, so the 'Google sign-in failed' Alert can be shown multiple times. Dedupe processed initial URL (e.g. ref flag) or memoize googleMobileExchange with useCallback.", "selector": "n/a", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Cold start with stale stored token", "issue": "AuthProvider restore effect calls refreshUser(); if old token is invalid its catch runs persist(null)/setUser(null). If the exchange applyAuth completes first, the late refreshUser failure wipes the fresh EventVexa JWT/user. Edge-case race; consider awaiting restore (loading=false) before exchanging or ignoring stale refresh results.", "affected_selectors": []}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter30_mobile_oauth_exchange.py", "/app/mobile/tests_harness/oauth_handler_harness.js", "/app/test_reports/pytest/iter30.xml"],
+  "action_items": [
+    "CRITICAL: In MobileGoogleOAuthLinkHandler.js replace Linking import with `import * as Linking from \"expo-linking\";` (keep Alert from react-native). Then rebuild the Android APK/AAB - currently no exchange happens.",
+    "Add try/catch around the whole handleOAuthUrl so unexpected errors show an Alert and are logged.",
+    "Prevent duplicate processing of the initial URL across effect re-runs (error-query Alert repeats) - memoize googleMobileExchange via useCallback or track processed initial URL in a ref.",
+    "Optional: 'navigation completed' log fires right after setUser rather than after navigator switch; acceptable but could be moved to RootNavigator role-branch effect.",
+    "Optional: guard against stale-token refreshUser race wiping the newly exchanged token."
+  ],
+  "critical_code_review_comments": [
+    "Linking.parse does not exist on react-native Linking - runtime TypeError (blocker).",
+    "Async handler invoked via `void` without try/catch around parse -> silent unhandled rejection, no user-facing error.",
+    "Dedupe set logic itself is correct (has/add are synchronous before first await) - harness confirmed 3 identical events -> exactly 1 exchange when parse works.",
+    "GoogleButton.js and RootNavigator.js unchanged vs prior commits (verified via git diff).",
+    "Backend exchange endpoint uses atomic find_one_and_update with used/expiry filter - single-use is enforced server-side as well."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter30_mobile_oauth_exchange.py", "/app/mobile/tests_harness/oauth_handler_harness.js"],
+  "success_rate": {"backend": "100% (4/4 invalid/missing code checks on eventvexa.com and preview: 400 'Invalid or expired Google mobile exchange code.' / 422)", "frontend": "Mobile contract 4/5 static checks pass; runtime flow 0% as written (critical parse bug). With an expo-linking-equivalent parse the logic passes: cold start exchange, duplicate prevention, error-query Alert, failure Alert with backend detail, dismissBrowser, non-oauth/no-code links ignored."},
+  "seed_data_creation": "None. No DB writes; only dummy exchange codes used.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `node /app/mobile/tests_harness/oauth_handler_harness.js` - 'as_written_*' results must show exchange:[code], dismiss:1, errors:[] after fix (harness mocks react-native Linking without parse; if handler imports expo-linking the harness must be updated to mock 'expo-linking' with getInitialURL/addEventListener/parse). Run pytest tests/test_iter30_mobile_oauth_exchange.py (uses pytest.ini xdist). Do not do Google consent or consume real codes.",
+  "rca of the issue": "Root cause: handler uses React Native core Linking (no parse API) instead of expo-linking. Repro: node harness -> '_reactNative.Linking.parse is not a function' for eventra://oauth?code=gex_TEST1 via both getInitialURL and url event; googleMobileExchange never called. Mitigation: import * as Linking from 'expo-linking'."
+}

@@ -10,11 +10,11 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const persist = async (t) => {
+  const persist = useCallback(async (t) => {
     setAuthToken(t || null);
     if (t) await SecureStore.setItemAsync(TOKEN_KEY, t);
     else await SecureStore.deleteItemAsync(TOKEN_KEY);
-  };
+  }, []);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -26,7 +26,7 @@ export function AuthProvider({ children }) {
       setUser(null);
       return null;
     }
-  }, []);
+  }, [persist]);
 
   useEffect(() => {
     (async () => {
@@ -43,11 +43,11 @@ export function AuthProvider({ children }) {
     if (user?.id) registerForPush();
   }, [user?.id]);
 
-  const applyAuth = async (data) => {
+  const applyAuth = useCallback(async (data) => {
     await persist(data.token);
     setUser(data.user);
     return data.user;
-  };
+  }, [persist]);
 
   const login = async (email, password) => {
     const { data } = await api.post("/auth/login", { email, password });
@@ -77,10 +77,10 @@ export function AuthProvider({ children }) {
     const { data } = await api.post("/auth/google/id-token", { id_token, role: role || null });
     return applyAuth(data);
   };
-  const googleMobileExchange = async (code) => {
+  const googleMobileExchange = useCallback(async (code) => {
     const { data } = await api.post("/auth/google/mobile/exchange", { code });
     return applyAuth(data);
-  };
+  }, [applyAuth]);
   const logout = async () => {
     try { await api.post("/auth/logout"); } catch {}
     await persist(null);
