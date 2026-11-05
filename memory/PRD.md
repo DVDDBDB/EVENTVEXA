@@ -273,6 +273,12 @@ Full rebrand across web, emails, and mobile. Logo asset (transparent-style PNG/J
 - 2026-10 (idempotent ticket check-in): Reworked the shared QR scan path to use an atomic MongoDB `find_one_and_update` guarded by `{id, status: "valid", checked_in: {$ne: true}}`. Exactly one concurrent request records the canonical scan/check-in; every later valid repeat returns `success: true`, `status: "already_checked_in"`, and `This ticket has already been checked in.` without writing any ticket state. First scans return `checked_in` and `Ticket checked in successfully.` Wrong event/show/checkpoint/category and invalid/cancelled/refunded/blocked tickets still reject. Updated organizer and checker UIs with success/informational states; scanner metrics now count only valid checked-in tickets. Verified with 23 disposable backend checks, UI first/repeat scans at 390px, and frontend build; UI fixture data was cleaned up.
 - 2026-10 (production OTP delivery hardening): Removed all production client OTP exposure and simulated OTP behavior across web, Expo, FastAPI auth, contact change, and organizer onboarding. Email flows now require configured email delivery; mobile login/signup/change-mobile/onboarding require MSG91 and return a safe 502 on failure. OTP records now store SHA-256 `code_hash` only; migrated 56 legacy documents with no remaining plaintext `code` fields, while verification supports transitional legacy records during tests. Mobile signup sends SMS before creating the user, password-reset resends are privacy-consistent, and web/Expo map OTP-route 502 ingress HTML to safe provider messages without corrupting other 502 errors. Provider calls were mock-tested only (no external recipient was authorized); secure inventory confirms configured Resend/MSG91 keys. Final verification: 23 auth tests passed, production demo-OTP scan clean, web build and Expo JS export passed.
 - 2026-10 (mobile-only native OTP migration): Updated only `/app/mobile` for production. Restored the Play Store Android package `com.emergent.tickerphoneapp.a3laqn`, set `apiUrl` to `https://eventvexa.com`, and removed MSG91 widget ID/token configuration plus the MobileOtpScreen WebView/widget flow. Native React Native OTP now normalizes Indian numbers, requests/resends through AuthContext `/auth/mobile/request`, verifies through `/auth/mobile/verify` and `applyAuth`, handles cooldown/errors, and prevents stale/in-flight number edits. Google auth and PaymentWebView were preserved. Final independent testing passed static 14/14 and behavioral 28/28 checks plus Expo Android export; the approved live MSG91 request returned HTTP 200 and the user confirmed receipt.
+- 2026-11 (tutorial brand-content correction): Updated the persisted organizer tutorial CMS title from
+  `How to Use Eventra` to `How to Use EventVexa`. Verified through the authenticated
+  `GET /api/tutorial` response. No code or integration changes were required.
+- 2026-11 (live-domain routing check): Confirmed `https://eventvexa.com/api/` is healthy, but
+  `GET /api/gate/staff/events` returns 404 there while the current backend returns the expected
+  authentication response. The custom domain remains mapped to an older application release.
 
 ## Testing
 - Backend: 100% pass (curl + testing agent).
@@ -285,6 +291,7 @@ Full rebrand across web, emails, and mobile. Logo asset (transparent-style PNG/J
 - P2: Real GST/PAN/bank verification APIs, referral rewards, private/invite events payment links, competitor auto-tracking, live event sales wall, multi-gate scanner roles.
 
 ## Next Tasks
-- Wire Razorpay when keys provided; replace mock pay in booking + service purchase.
-- Add PDF invoices/tickets and email delivery of QR tickets.
-- Add scheduled reminders via platform crons.
+- P0: Point `eventvexa.com` at the current application release, then verify Gate and Android
+  compatibility endpoints against the live domain.
+- P2: Add scheduled reminders via platform crons.
+- P2: Add an Admin SMS Log for OTP delivery and status monitoring.
