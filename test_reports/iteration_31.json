@@ -1,0 +1,29 @@
+{
+  "summary": "Iteration 31 (backend only): GET /api/auth/google/mobile/callback redirect contract. New suite test_iter31_mobile_callback_redirects.py (26 tests) mounts routes_auth.router in-process with the Google provider (httpx) and welcome email mocked; no real Google/email. All 8 requested items verified: TTL=60 (state 600), success -> 302 eventra://oauth?code=gex_..., record has expires_ts (~now+60) + datetime expires_at, no token/JWT stored; access_denied -> exactly eventra://oauth?error=cancelled and state consumed once (reuse -> 400); other provider errors / missing code / token HTTP error / network error / bad JSON / bad aud / bad iss / no email -> eventra://oauth?error=google_sign_in_failed with no exchange record created; invalid/forged/missing state -> HTTP 400; exchange single-use (8 concurrent live requests -> exactly 1x200, 7x400), expired code -> 400; existing active user (Google email in uppercase) reused (same user_id, count=1, role organizer kept, password_hash kept, google_linked=true); repeat Google sign-ins don't duplicate; blocked/suspended -> generic failure, no exchange, status unchanged; web POST /api/auth/google and native POST /api/auth/google/id-token still work (mocked). Live preview cancel redirect also verified. Combined regression (iter24/25/26/27/28 + iter31): 122/122 passed; 1 pre-existing flaky test seen.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/auth/google/mobile/callback", "issue": "Calls web google_auth(), so the audit action recorded is 'auth.google_login' (not mobile-specific), and a JWT is minted then thrown away. Not stored, so no security problem; cosmetic only."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_iter31_mobile_callback_redirects.py", "/app/test_reports/pytest/iter31.xml", "/app/test_reports/pytest/iter31_regression.xml"],
+  "action_items": [
+    "Optional: give the mobile callback its own audit action, e.g. auth.google_login_mobile_redirect.",
+    "Optional test hygiene: tests/test_iter28_final_verdict.py::test_no_leftovers_precheck fails about 1 time in 3 when run together with test_android_compat_iter24.py, because xdist runs iter24's TEST checker fixtures in the other worker at the same time. This is a race between tests, not an app bug. Scope it to its own module's ids, or mark it to run on its own."
+  ],
+  "critical_code_review_comments": [
+    "The cancellation mapping is a strict allow-list (access_denied/cancelled/user_cancelled). Every other value maps to the fixed google_sign_in_failed code, so no provider text reaches the deep link (an XSS-like error value was tested).",
+    "State is consumed before error handling, so it can't be replayed after a cancel. Invalid state still returns 400, not a redirect, as required.",
+    "Linking uses the lowercased email and the users.email unique index. If two first-time logins race, DuplicateKeyError is caught by the generic except and the user gets the safe failure redirect.",
+    "Exchange uses an atomic find_one_and_update on used=false plus expires_ts>=now; the TTL index on expires_at remains."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter31_mobile_callback_redirects.py"],
+  "success_rate": {"backend": "100% (26/26 new; 122/122 combined regression, 1 pre-existing flaky test)", "frontend": "N/A (not requested)"},
+  "flaky_tests": ["tests/test_iter28_final_verdict.py::test_no_leftovers_precheck: failed 1 of 3 combined runs, because of a cross-worker race with iter24 fixtures"],
+  "seed_data_creation": "None persistent. TEST users (test_i31_*/user_TEST_i31_*), states, exchanges, audit/rewards/organizer_profiles were removed by id/email afterwards; I checked that none are left.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend && pytest -q tests/test_iter31_mobile_callback_redirects.py. The suite swaps routes_auth.httpx for a fake module, swaps send_generic_email for one that raises, and gives routes_auth.db/core.db a fresh Motor client, so it is isolated from other suites' closed event loops (iter24 uses asyncio.run). All of these are restored on teardown. Do not do real Google consent.",
+  "test_credentials": "Not needed (no login with seeded accounts)."
+}

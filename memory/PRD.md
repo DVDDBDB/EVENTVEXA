@@ -290,6 +290,15 @@ Full rebrand across web, emails, and mobile. Logo asset (transparent-style PNG/J
   of exchange to prevent it from clearing a fresh session. Verified with cold/resumed/error/dedupe
   runtime harnesses, safe invalid-code API checks (7 passed, 2 environment skips), and Expo Android
   bundle export.
+- 2026-11 (mobile callback redirect contract): Narrowed the existing
+  `GET /api/auth/google/mobile/callback` compatibility endpoint without modifying web OAuth, native
+  ID-token login, OTP, or exchange routes. The exchange record now expires after **60 seconds** and
+  the callback always returns the EventVexa app deep link after a valid state: success redirects to
+  `eventra://oauth?code=...`, an explicit Google cancellation redirects to
+  `eventra://oauth?error=cancelled`, and all other provider/authentication failures redirect with the
+  safe `google_sign_in_failed` error code. Existing users continue to be found case-insensitively by
+  email and linked to their existing account, preserving role and password credentials. Independent
+  regression verification passed 122/122 checks with Google and email fully mocked.
 
 ## Testing
 - Backend: 100% pass (curl + testing agent).
