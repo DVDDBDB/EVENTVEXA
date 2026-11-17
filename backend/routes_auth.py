@@ -325,7 +325,7 @@ async def login(body: LoginBody, request: Request):
 
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_MOBILE_STATE_TTL_SECONDS = 600
-GOOGLE_MOBILE_EXCHANGE_TTL_SECONDS = 120
+GOOGLE_MOBILE_EXCHANGE_TTL_SECONDS = 60
 
 
 def _mobile_google_callback_url(request: Request):
@@ -376,6 +376,12 @@ def _mobile_oauth_redirect(params):
     return RedirectResponse(f"eventra://oauth?{urlencode(params)}", status_code=302)
 
 
+def _mobile_oauth_error_redirect(error: Optional[str] = None):
+    if error in {"access_denied", "cancelled", "user_cancelled"}:
+        return _mobile_oauth_redirect({"error": "cancelled"})
+    return _mobile_oauth_redirect({"error": "google_sign_in_failed"})
+
+
 @router.get("/auth/google/mobile/start")
 async def google_mobile_start(request: Request, role: Optional[str] = None):
     client_id = os.environ.get("GOOGLE_CLIENT_ID")
@@ -416,7 +422,7 @@ async def google_mobile_callback(
         raise HTTPException(400, "Missing Google OAuth state.")
     state_payload = await _consume_mobile_google_state(state)
     if error or not code:
-        return _mobile_oauth_redirect({"error": "google_sign_in_failed"})
+        return _mobile_oauth_error_redirect(error)
     try:
         result = await google_auth(
             GoogleBody(
@@ -426,10 +432,10 @@ async def google_mobile_callback(
             )
         )
     except HTTPException:
-        return _mobile_oauth_redirect({"error": "google_sign_in_failed"})
+        return _mobile_oauth_error_redirect()
     except Exception:
         logger.exception("Google mobile OAuth callback failed")
-        return _mobile_oauth_redirect({"error": "google_sign_in_failed"})
+        return _mobile_oauth_error_redirect()
     exchange_code = gen_id("gex_")
     await db.mobile_google_exchanges.insert_one({
         "id": gen_id("gexr_"),

@@ -26,6 +26,7 @@ LOCAL = "http://localhost:8001/api"
 DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
 SFX = uuid.uuid4().hex[:10]
 FAIL = "eventra://oauth?error=google_sign_in_failed"
+CANCELLED = "eventra://oauth?error=cancelled"
 EV_CB = "https://eventvexa.com/api/auth/google/mobile/callback"
 NONCES, EXCH, USERS, OTPS = [], [], [], []
 
@@ -130,7 +131,7 @@ class TestOAuthState:
     def test_valid_cancel_deeplink_one_time(self):
         q = _start()
         r = _cb({"state": q["state"][0], "error": "access_denied"})
-        assert r.status_code == 302 and r.headers["location"] == FAIL
+        assert r.status_code == 302 and r.headers["location"] == CANCELLED
         rec = DB.mobile_google_states.find_one({"nonce": NONCES[-1]})
         assert rec["used"] is True
         assert _cb({"state": q["state"][0], "error": "access_denied"}).status_code == 400

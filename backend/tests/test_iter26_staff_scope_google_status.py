@@ -2,7 +2,7 @@
 - Legacy /checkin/{context,scan,stats}: DB-backed staff scope (active flag, event_ids, checkpoint_ids, categories)
 - Gate routes: DB checkpoint_ids are used instead of the JWT checkpoint_ids
 - Shared event kiosk still works on the legacy routes
-- Google login paths deny blocked/suspended users (google_auth, id-token, mobile exchange); cancel -> failed
+- Google login paths deny blocked/suspended users (google_auth, id-token, mobile exchange); cancel -> cancelled
 No Google network calls (httpx mocked in-process). TEST_ fixtures are deleted by id."""
 import asyncio
 import base64
@@ -321,7 +321,7 @@ def test_google_paths_deny_blocked_and_suspended():
         DB.users.delete_many({"id": {"$in": ids}})
 
 
-def test_cancel_callback_public_is_failed():
+def test_cancel_callback_public_is_cancelled():
     r = requests.get(f"{PUBLIC}/auth/google/mobile/start", allow_redirects=False)
     assert r.status_code == 307
     st = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
@@ -329,6 +329,6 @@ def test_cancel_callback_public_is_failed():
     try:
         c = requests.get(f"{PUBLIC}/auth/google/mobile/callback", params={"state": st, "error": "access_denied"},
                          allow_redirects=False)
-        assert c.status_code == 302 and c.headers["location"] == "eventra://oauth?error=google_sign_in_failed"
+        assert c.status_code == 302 and c.headers["location"] == "eventra://oauth?error=cancelled"
     finally:
         DB.mobile_google_states.delete_many({"nonce": nonce})

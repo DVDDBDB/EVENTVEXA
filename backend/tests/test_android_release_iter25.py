@@ -196,7 +196,7 @@ def test_callback_exchange_mocked_google():
         assert rec and "token" not in rec and not any("eyJ" in str(v) for v in rec.values())
         assert isinstance(rec["expires_at"], datetime)
         ttl = rec["expires_ts"] - time.time()
-        assert 0 < ttl <= 120
+        assert 0 < ttl <= 60
         assert out["ex"]["token"] and out["ex"]["user"]["email"] == email and "password_hash" not in out["ex"]["user"]
         assert out["ex_used_record"]["used"] is True and "token" not in out["ex_used_record"]
         me = requests.get(f"{PUBLIC}/auth/me", headers={"Authorization": f"Bearer {out['ex']['token']}"})
@@ -204,7 +204,7 @@ def test_callback_exchange_mocked_google():
         assert out["reuse"] == 400 and out["expired"] == 400
         for kind in ("http-fail", "bad-aud", "boom"):
             assert out[kind] == (302, "eventra://oauth?error=google_sign_in_failed"), (kind, out[kind])
-        assert out["cancel"] == (302, "eventra://oauth?error=google_sign_in_failed")
+        assert out["cancel"] == (302, "eventra://oauth?error=cancelled")
     finally:
         u = DB.users.find_one({"email": email}, {"_id": 0, "id": 1})
         if u:

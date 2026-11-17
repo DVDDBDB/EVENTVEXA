@@ -27,6 +27,7 @@ SFX = uuid.uuid4().hex[:10]
 NONCES = []
 EV_CB = "https://eventvexa.com/api/auth/google/mobile/callback"
 FAIL = "eventra://oauth?error=google_sign_in_failed"
+CANCELLED = "eventra://oauth?error=cancelled"
 
 
 def _nonce(st):
@@ -113,7 +114,7 @@ class TestState:
     def test_cancel_then_replay(self):
         _, q = _start()
         r1 = self._cb({"state": q["state"][0], "error": "access_denied"})
-        assert r1.status_code == 302 and r1.headers["location"] == FAIL
+        assert r1.status_code == 302 and r1.headers["location"] == CANCELLED
         assert self._cb({"state": q["state"][0], "code": "x"}).status_code == 400
 
     def test_valid_state_no_code(self):
