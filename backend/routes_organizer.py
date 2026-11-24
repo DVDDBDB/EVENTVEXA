@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional, List
 
-from core import (db, gen_id, gen_pin, gen_code, now_iso, require_roles, get_config, audit_log, notify, clean)
+from core import (db, gen_id, gen_pin, gen_code, now_iso, require_roles, get_config, audit_log, notify, clean, has_full_access)
 from event_utils import event_capacity, event_sold, event_cities, occs
 from routes_checkin import perform_scan
 from datetime import datetime, timedelta, timezone
@@ -309,7 +309,7 @@ async def update_event(event_id: str, data: dict, user=Depends(require_roles("or
 @router.post("/organizer/events/{event_id}/publish")
 async def publish_event(event_id: str, user=Depends(require_roles("organizer"))):
     prof = await _get_profile(user)
-    if prof.get("status") != "approved":
+    if prof.get("status") != "approved" and not has_full_access(user):
         raise HTTPException(403, "Your organizer account must be approved by admin before publishing events.")
     e = await db.events.find_one({"id": event_id, "organizer_id": user["id"]}, {"_id": 0})
     if not e:

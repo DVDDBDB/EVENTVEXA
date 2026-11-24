@@ -4,7 +4,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from core import audit_log, db, gen_id, get_current_checker, now_iso, require_roles
+from core import audit_log, db, gen_id, get_current_checker, now_iso, require_roles, has_full_access
 from routes_checkin import perform_scan
 
 
@@ -31,7 +31,7 @@ async def _managed_event(event_id, user):
     event = await db.events.find_one({"id": event_id}, {"_id": 0})
     if not event:
         raise HTTPException(404, "Event not found.")
-    if user.get("role") != "admin" and event.get("organizer_id") != user.get("id"):
+    if user.get("role") != "admin" and not has_full_access(user) and event.get("organizer_id") != user.get("id"):
         raise HTTPException(404, "Event not found.")
     return event
 

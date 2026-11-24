@@ -11,7 +11,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from typing import List, Optional
 
-from core import (db, gen_id, now_iso, get_current_user, require_roles, get_config, notify, clean, audit_log)
+from core import (db, gen_id, now_iso, get_current_user, require_roles, get_config, notify, clean, audit_log, has_full_access)
 from delivery_service import deliver_tickets
 from pdf_service import build_ticket_pdf
 from event_utils import (
@@ -650,7 +650,7 @@ async def invoice_detail(invoice_id: str, user=Depends(get_current_user)):
     inv = await db.invoices.find_one({"id": invoice_id}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Invoice not found")
-    if user["role"] != "admin" and inv.get("buyer", {}).get("id") != user["id"] and inv.get("seller", {}).get("id") != user["id"]:
+    if user["role"] != "admin" and not has_full_access(user) and inv.get("buyer", {}).get("id") != user["id"] and inv.get("seller", {}).get("id") != user["id"]:
         raise HTTPException(403, "Not allowed")
     return inv
 

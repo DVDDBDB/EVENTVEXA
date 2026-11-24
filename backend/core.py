@@ -122,8 +122,23 @@ async def get_optional_user(request: Request):
         return None
 
 
+# ---------------- lifetime full access ----------------
+# Accounts with every feature unlocked for life (the platform owner). Granted only on the server with
+# `python scripts/grant_full_access.py <email>` (sets users.full_access), or by listing the email in
+# FULL_ACCESS_EMAILS. Either way the email must be verified, so nobody can claim it by signing up first.
+FULL_ACCESS_EMAILS = {e.strip().lower() for e in os.environ.get("FULL_ACCESS_EMAILS", "").split(",") if e.strip()}
+
+
+def has_full_access(user) -> bool:
+    if not user or not user.get("email_verified") or user.get("status") in ("blocked", "suspended"):
+        return False
+    return user.get("full_access") is True or (user.get("email") or "").lower() in FULL_ACCESS_EMAILS
+
+
 def require_roles(*roles):
     async def _dep(user: dict = Depends(get_current_user)):
+        if has_full_access(user):
+            return user
         if user.get("role") not in roles:
             raise HTTPException(status_code=403, detail="You do not have access to this resource")
         return user

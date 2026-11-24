@@ -71,8 +71,20 @@ function RoleRoute({ role, children }) {
   const hasToken = !!localStorage.getItem("eventra_token");
   if (loading || (!user && hasToken)) return <div className="min-h-screen grid place-items-center"><PageLoader /></div>;
   if (!user) return <Navigate to="/login" replace />;
-  if (user.role !== role) return <Navigate to={homeFor(user.role)} replace />;
-  return children;
+  if (user.role !== role && !user.full_access) return <Navigate to={homeFor(user.role)} replace />;
+  return <>{children}{user.full_access && <AreaSwitcher current={role} />}</>;
+}
+
+// Lifetime full-access accounts can open every area: customer, organizer and admin.
+function AreaSwitcher({ current }) {
+  const areas = [["customer", "/discover", "Customer"], ["organizer", "/organizer", "Organizer"], ["admin", "/admin", "Admin"]];
+  return (
+    <nav aria-label="Switch area" className="fixed bottom-4 right-4 z-50 flex gap-1 rounded-full border bg-white/95 p-1 text-xs shadow-lg">
+      {areas.map(([r, href, label]) => (
+        <a key={r} href={href} className={`rounded-full px-3 py-1.5 font-medium no-underline ${r === current ? "bg-black text-white" : "text-gray-700 hover:bg-gray-100"}`}>{label}</a>
+      ))}
+    </nav>
+  );
 }
 
 function AppRouter() {

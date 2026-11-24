@@ -17,7 +17,7 @@ from datetime import timedelta
 
 logger = logging.getLogger("eventra.auth")
 
-from core import (db, gen_id, now, now_iso, get_config, get_current_user, create_token,
+from core import (has_full_access, db, gen_id, now, now_iso, get_config, get_current_user, create_token,
                   get_jwt_secret, hash_password, verify_password, audit_log, clean, gen_otp)
 from email_service import send_otp_email, send_generic_email
 
@@ -174,6 +174,7 @@ async def _verify_otp(identifier, purpose, code):
 def _public_user(u):
     u = clean(dict(u))
     u.pop("password_hash", None)
+    u["full_access"] = has_full_access(u)
     return u
 
 

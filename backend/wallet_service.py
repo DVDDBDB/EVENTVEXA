@@ -58,6 +58,13 @@ async def charge(user_id: str, unit_key: str, units: int, reason: str, meta=None
     amount = round(rate * int(units or 0), 2)
     if amount <= 0:
         return {"charged": False, "amount": 0.0, "balance": await get_balance(user_id)}
+    from core import has_full_access
+    if has_full_access(await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})):
+        # Lifetime full-access account: the service is free. Logged at zero so usage stays visible.
+        bal = await get_balance(user_id)
+        tx = await _log(user_id, "complimentary", 0.0, bal, f"{reason} (complimentary — full access)",
+                        {**(meta or {}), "unit_key": unit_key, "units": int(units), "rate": rate, "waived_amount": amount})
+        return {"charged": False, "complimentary": True, "amount": 0.0, "waived": amount, "balance": bal, "tx": tx}
     res = await db.users.update_one({"id": user_id, "wallet_balance": {"$gte": amount}},
                                     {"$inc": {"wallet_balance": -amount}})
     if res.modified_count == 0:

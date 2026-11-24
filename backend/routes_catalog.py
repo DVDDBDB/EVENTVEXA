@@ -3,7 +3,7 @@ from typing import Optional
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from core import db, get_optional_user, get_config
+from core import db, get_optional_user, get_config, has_full_access
 from event_utils import (
     DEFAULT_EVENT_TIMEZONE,
     event_availability,
@@ -158,7 +158,7 @@ async def event_detail(event_id: str, user=Depends(get_optional_user)):
     if not e:
         raise HTTPException(404, "Event not found")
     is_owner_or_admin = user and (
-        user.get("id") == e.get("organizer_id") or user.get("role") == "admin"
+        user.get("id") == e.get("organizer_id") or user.get("role") == "admin" or has_full_access(user)
     )
     if e["status"] not in ("published", "cancelled") and not is_owner_or_admin:
         raise HTTPException(404, "Event not found")
