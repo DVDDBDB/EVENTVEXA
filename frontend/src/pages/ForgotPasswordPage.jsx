@@ -66,7 +66,10 @@ export default function ForgotPasswordPage() {
         : { mobile: mobile.trim(), otp: otp.trim(), new_password: newPassword };
       await api.post(endpoint, payload);
       toast.success("Password reset successful. Please log in.");
-      navigate("/login", { replace: true });
+      const loginPath = method === "mobile"
+        ? "/login?method=mobile-password"
+        : "/login";
+      navigate(loginPath, { replace: true });
     } catch (requestError) {
       setError(apiErr(requestError));
     } finally {

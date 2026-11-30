@@ -28,6 +28,9 @@ export default function AuthPage() {
   const navigate = useNavigate();
   const { user, login, register, verifyOtp, mobileSignup, mobileVerify, msg91Verify } = useAuth();
   const [mode, setMode] = useState(params.get("mode") === "register" ? "register" : "login");
+  const [loginMethod, setLoginMethod] = useState(
+    params.get("method") === "mobile-password" ? "mobile" : "email"
+  );
   const [role, setRole] = useState(params.get("role") === "organizer" ? "organizer" : "customer");
   const [regMethod, setRegMethod] = useState("email"); // email | mobile
   const [form, setForm] = useState({ email: "", password: "", otp: "", first_name: "", last_name: "", name: "", mobileNum: "", mobile: "", code: "+91" });
@@ -56,7 +59,10 @@ export default function AuthPage() {
   const doLogin = async () => {
     setLoading(true);
     try {
-      const u = await login(form.email.trim(), form.password.trim());
+      const identifier = loginMethod === "mobile"
+        ? form.mobileNum.trim()
+        : form.email.trim();
+      const u = await login(identifier, form.password.trim(), loginMethod);
       routeAfterAuth(u);
     } catch (e) {
       const d = e?.response?.data?.detail;
@@ -206,6 +212,37 @@ export default function AuthPage() {
             </>
           )}
 
+          {mode === "login" && (
+            <div className="mt-6 grid grid-cols-2 gap-2 rounded-lg bg-muted p-1">
+              <button
+                type="button"
+                onClick={() => setLoginMethod("email")}
+                data-testid="login-email-method-button"
+                aria-pressed={loginMethod === "email"}
+                className={`h-9 rounded-md text-sm font-semibold transition-colors ${
+                  loginMethod === "email"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground"
+                }`}
+              >
+                Email password
+              </button>
+              <button
+                type="button"
+                onClick={() => setLoginMethod("mobile")}
+                data-testid="login-mobile-password-method-button"
+                aria-pressed={loginMethod === "mobile"}
+                className={`h-9 rounded-md text-sm font-semibold transition-colors ${
+                  loginMethod === "mobile"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground"
+                }`}
+              >
+                Mobile password
+              </button>
+            </div>
+          )}
+
           <div className="mt-6 space-y-4">
             {mode === "register" && regMethod === "mobile" && (
               <div>
@@ -231,13 +268,37 @@ export default function AuthPage() {
               </div>
             )}
 
-            {(mode === "login" || (mode === "register" && regMethod === "email")) && (
+            {((mode === "login" && loginMethod === "email")
+              || (mode === "register" && regMethod === "email")) && (
               <div>
                 <Label>Email</Label>
                 <div className="relative mt-1.5">
                   <EnvelopeSimple size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <Input data-testid="email-input" type="email" value={form.email} onChange={set("email")} placeholder="you@example.com" className="pl-10 h-11" />
                 </div>
+              </div>
+            )}
+            {mode === "login" && loginMethod === "mobile" && (
+              <div>
+                <Label>Mobile number</Label>
+                <div className="relative mt-1.5">
+                  <DeviceMobile
+                    size={18}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    data-testid="login-mobile-password-input"
+                    type="tel"
+                    value={form.mobileNum}
+                    onChange={set("mobileNum")}
+                    placeholder="+91 98xxxxxxxx"
+                    className="pl-10 h-11"
+                    inputMode="tel"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Use the verified number saved on your account, including country code.
+                </p>
               </div>
             )}
             {(mode === "login" || (mode === "register" && regMethod === "email")) && (

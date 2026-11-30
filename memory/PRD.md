@@ -307,6 +307,14 @@ Full rebrand across web, emails, and mobile. Logo asset (transparent-style PNG/J
   deletes) the matching account's brute-force lockout counters, allowing an immediate login using the
   new password. Verified with 58 focused backend checks, mocked reset success/login behavior, Android
   compatibility regression coverage, web preview interaction checks, and a successful production build.
+- 2026-11 (Mobile OTP password recovery): Added a real MSG91-backed mobile password reset option to the
+  web recovery page for all uniquely matched, verified mobile accounts. OTPs remain hashed and hidden;
+  unknown, unverified, blocked, suspended, duplicate-number, and SMS-delivery-failure cases receive a
+  non-enumerating response. Cooldown and resend limits apply. The reset is single-use, clears only that
+  account's login-attempt counters, and supports mobile-only accounts by providing a verified
+  mobile-number-and-password login option after reset. Android Google compatibility and existing
+  email/Mobile OTP flows were retained. Regression coverage: 80 focused auth checks passed, including
+  21 dedicated mobile-reset tests; the web production build also passed.
 
 ## Testing
 - Backend: 100% pass (curl + testing agent).

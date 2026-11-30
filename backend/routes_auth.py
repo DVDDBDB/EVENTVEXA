@@ -50,7 +50,8 @@ class ResendBody(BaseModel):
 
 
 class LoginBody(BaseModel):
-    email: EmailStr
+    email: Optional[EmailStr] = None
+    mobile: Optional[str] = None
     password: str
 
 
@@ -122,6 +123,28 @@ async def _reset_login_attempts(email):
             }
         },
     )
+
+
+async def _verified_mobile_reset_user(mobile):
+    candidates = _norm_mobile_candidates(mobile)
+    if not candidates:
+        return None
+    users = await db.users.find(
+        {
+            "mobile": {"$in": candidates},
+            "mobile_verified": True,
+        },
+        {"_id": 0},
+    ).to_list(length=2)
+    return users[0] if len(users) == 1 else None
+
+
+def _login_client_ip(request: Request):
+    headers = getattr(request, "headers", {})
+    forwarded = headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "x"
 
 
 async def _issue_otp(identifier, purpose, channel, name="", email=None, send=True):
@@ -316,15 +339,23 @@ async def resend_otp(body: ResendBody):
 
 @router.post("/auth/login")
 async def login(body: LoginBody, request: Request):
-    email = body.email.lower().strip()
-    ident = f"{request.client.host if request.client else 'x'}:{email}"
+    email = body.email.lower().strip() if body.email else ""
+    mobile = _norm_mobile(body.mobile) if body.mobile else ""
+    if bool(email) == bool(mobile):
+        raise HTTPException(400, "Enter an email address or mobile number.")
+    user = (
+        await db.users.find_one({"email": email})
+        if email
+        else await _verified_mobile_reset_user(mobile)
+    )
+    login_identifier = email or (user.get("email") if user else mobile)
+    ident = f"{_login_client_ip(request)}:{login_identifier}"
     cfg = await get_config()
     att = await db.login_attempts.find_one({"identifier": ident})
     if att and att.get("count", 0) >= cfg["login"]["max_attempts"]:
         if now().timestamp() - att.get("first_ts", 0) < cfg["login"]["lockout_minutes"] * 60:
             raise HTTPException(429, "Too many failed attempts. Please try again later.")
         await db.login_attempts.delete_one({"identifier": ident})
-    user = await db.users.find_one({"email": email})
     if not user or not user.get("password_hash") or not verify_password(body.password, user["password_hash"]):
         await db.login_attempts.update_one({"identifier": ident},
                                            {"$inc": {"count": 1}, "$setOnInsert": {"first_ts": now().timestamp()}},
@@ -332,19 +363,32 @@ async def login(body: LoginBody, request: Request):
         raise HTTPException(401, "Invalid email or password.")
     if user.get("status") in ("blocked", "suspended"):
         raise HTTPException(403, "Your account has been blocked. Contact support.")
-    if user.get("status") == "pending_verification" or not user.get("email_verified"):
-        await _issue_otp(email, "email_verify", "email", user.get("name"), email=email)
+    mobile_only_account = (
+        user.get("mobile_verified")
+        and user.get("email", "").endswith("@mobile.eventra")
+    )
+    requires_email_verification = (
+        user.get("status") == "pending_verification" or not user.get("email_verified")
+    )
+    if requires_email_verification and not mobile_only_account:
+        await _issue_otp(
+            user["email"],
+            "email_verify",
+            "email",
+            user.get("name"),
+            email=user["email"],
+        )
         raise HTTPException(
             403,
             detail={
                 "reason": "unverified",
-                "email": email,
+                "email": user["email"],
                 "message": "Please verify your email. We sent a new code.",
             },
         )
     await db.login_attempts.delete_one({"identifier": ident})
     await audit_log(user["id"], "auth.login", "user", user["id"])
-    token = create_token(user["id"], user["role"], email)
+    token = create_token(user["id"], user["role"], user["email"])
     return {"token": token, "user": _public_user(user)}
 
 
@@ -837,8 +881,8 @@ async def mobile_password_reset_request(body: MobilePasswordResetRequestBody):
     generic_response = {
         "message": "If an eligible account exists, a reset code has been sent.",
     }
-    user = await db.users.find_one({"mobile": {"$in": _norm_mobile_candidates(mobile)}})
-    if not user or not user.get("mobile_verified"):
+    user = await _verified_mobile_reset_user(mobile)
+    if not user:
         return generic_response
     if user.get("status") in ("blocked", "suspended"):
         return generic_response
@@ -847,9 +891,31 @@ async def mobile_password_reset_request(body: MobilePasswordResetRequestBody):
         {"identifier": user["mobile"], "purpose": "mobile_password_reset"},
         sort=[("created_at", -1)],
     )
-    if last and now().timestamp() - last.get("last_sent_ts", 0) < cfg["otp"]["resend_cooldown_seconds"]:
+    if last:
+        if (
+            now().timestamp() - last.get("last_sent_ts", 0)
+            < cfg["otp"]["resend_cooldown_seconds"]
+        ):
+            return generic_response
+        if last.get("resend_count", 0) >= cfg["otp"]["resend_max"]:
+            return generic_response
+    try:
+        code = await _issue_sms_otp(
+            user["mobile"],
+            "mobile_password_reset",
+            user.get("name", ""),
+        )
+    except HTTPException:
+        logger.exception("Mobile password reset OTP delivery failed for %s", user["mobile"])
         return generic_response
-    await _issue_sms_otp(user["mobile"], "mobile_password_reset", user.get("name", ""))
+    await db.otps.update_one(
+        {
+            "identifier": user["mobile"],
+            "purpose": "mobile_password_reset",
+            "code_hash": _otp_hash(code),
+        },
+        {"$set": {"resend_count": (last.get("resend_count", 0) + 1) if last else 1}},
+    )
     return generic_response
 
 
@@ -858,10 +924,9 @@ async def mobile_reset_password(body: MobilePasswordResetBody):
     mobile = _norm_mobile(body.mobile)
     if not _pw_ok(body.new_password):
         raise HTTPException(400, "Password must be at least 8 characters and include letters and numbers.")
-    user = await db.users.find_one({"mobile": {"$in": _norm_mobile_candidates(mobile)}})
-    if not user or not user.get("mobile_verified"):
+    user = await _verified_mobile_reset_user(mobile)
+    if not user or user.get("status") in ("blocked", "suspended"):
         raise HTTPException(400, "Invalid or expired reset code.")
-    _ensure_login_allowed(user)
     try:
         await _verify_otp(user["mobile"], "mobile_password_reset", body.otp)
     except HTTPException as error:

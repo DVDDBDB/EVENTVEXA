@@ -38,8 +38,11 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const login = async (email, password) => {
-    const { data } = await api.post("/auth/login", { email, password });
+  const login = async (identifier, password, method = "email") => {
+    const payload = method === "mobile"
+      ? { mobile: identifier, password }
+      : { email: identifier, password };
+    const { data } = await api.post("/auth/login", payload);
     return applyAuth(data);
   };
   const register = async (payload) => {

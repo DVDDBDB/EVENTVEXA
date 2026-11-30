@@ -30,5 +30,6 @@ curl -s "$API/api/auth/me" -H "Authorization: Bearer $TOKEN"
 - Mobile password reset: verified mobile accounts may request a real MSG91 OTP with
   `POST /api/auth/mobile/reset-password/request`, then submit the same mobile number, SMS OTP, and new
   password to `POST /api/auth/mobile/reset-password`. The browser must never receive the OTP value.
+  Mobile-only accounts can then use their verified number and new password on the web login screen.
 - Android-only Google compatibility remains supported through its dedicated mobile endpoints; it is not a web
   login option.

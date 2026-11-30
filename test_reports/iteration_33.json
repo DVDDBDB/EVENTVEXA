@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the Mobile OTP password reset on backend and web. New file test_iter33_mobile_password_reset.py has 21 tests: 19 pass, 2 fail. The 2 failures are real bugs. The 59 regression tests (otp_production_delivery, iter32, iter31) all pass. What works: the request endpoint gives the same generic response for unknown, unverified, blocked and suspended numbers, sends no SMS for them and stores no OTP; it applies the cooldown, matches numbers written in different formats, and stores only a sha256 code_hash (never the raw code). The reset endpoint rejects a missing, wrong, expired or reused code with 'Invalid or expired reset code.', applies the password rules, refuses unverified mobiles, saves a bcrypt $2b$ hash, clears only the target user's login_attempts, and a locked-out (429) user can log in with email/password right after the reset. Email forgot/reset, existing login, mobile login (unknown number gives 404) and the Android Google start/callback/exchange routes behave as before. mobile/app.json and mobile/src are unchanged in git. Web /forgot-password, tested with Playwright with all /api/auth calls intercepted so no real SMS or email was sent: the Email/Mobile OTP selector works; Mobile OTP hides the email field and shows the mobile input with country-code guidance; the mobile flow calls only /auth/mobile/reset-password/request and /auth/mobile/reset-password; the email flow calls only /auth/forgot-password and /auth/reset-password; mismatched passwords show 'Passwords do not match.' and send no request; the backend error shows in forgot-password-error-alert; no horizontal overflow at 390px or 1920px; the login page has no Google control; no dev/demo/simulated OTP text in the UI, source or backend logs.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/auth/mobile/reset-password -> POST /api/auth/login", "issue": "Accounts created through mobile signup cannot use the new password. They have a placeholder email ({digits}@mobile.eventra) with email_verified=False. After a successful mobile reset, /auth/login returns 403 {reason:'unverified'} and calls _issue_otp to send an email_verify OTP to the placeholder address. The user also does not know this placeholder email. So review item 3 ('persists a password for a verified mobile-only account ... allows email/password login') fails for real mobile-only accounts. It only works for accounts that already have a verified real email. Reproduced by test_mobile_only_placeholder_account_can_login_after_reset.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/auth/mobile/reset-password/request", "issue": "If MSG91 delivery fails for an eligible account, the endpoint returns 502 'Unable to send OTP SMS. Please try again.' (raised by _issue_sms_otp). An unknown number gets 200 generic. This tells an attacker which numbers have accounts, and differs from email forgot-password, which catches the error and returns generic. Reproduced by test_request_sms_failure_status. Fix: wrap _issue_sms_otp in try/except, log it, return generic_response."},
+      {"endpoint": "POST /api/auth/mobile/reset-password", "issue": "Blocked or suspended accounts get 403 'This account is not permitted to sign in.' before the OTP is checked, so account status is revealed without a valid code. Return the same 400 'Invalid or expired reset code.' instead."},
+      {"endpoint": "POST /api/auth/mobile/reset-password/request", "issue": "Only the resend cooldown limits SMS sends. There is no resend_max or daily cap like the email resend has. One number can be texted every cooldown period without limit (SMS cost abuse)."},
+      {"endpoint": "POST /api/auth/login (pre-existing)", "issue": "The brute-force lockout key uses request.client.host, which is the ingress pod IP (10.232.132.176 and .177 seen). Failed attempts for one email were split across two keys (4 and 3 after 7 failures), so lockout comes late and unevenly. Use the X-Forwarded-For client IP or key on email only."},
+      {"endpoint": "mobile reset lookups", "issue": "find_one with _norm_mobile_candidates picks an arbitrary match if several users store variants of the same number (+91XXXXXXXXXX and XXXXXXXXXX). It may pick an unverified duplicate and silently skip the verified one. Low risk."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter33_mobile_password_reset.py", "/app/test_reports/pytest/iter33_results.xml"],
+  "action_items": [
+    "Make mobile-reset passwords usable for mobile-signup accounts with a placeholder email. Options: (a) add password login by mobile number; (b) in /auth/login, skip the email_verified check and the email OTP send when the email ends with @mobile.eventra and mobile_verified=True; (c) after a mobile reset, tell the user which identifier to log in with. Also stop sending email OTPs to *@mobile.eventra addresses.",
+    "In mobile_password_reset_request, catch SMS delivery failures and return the generic response (as email forgot-password does).",
+    "In mobile_reset_password, return the generic 400 'Invalid or expired reset code.' for blocked/suspended accounts instead of 403.",
+    "Add a resend_max or daily cap for mobile_password_reset SMS.",
+    "(Pre-existing) Key login lockout on the real client IP (X-Forwarded-For) instead of the ingress pod IP."
+  ],
+  "critical_code_review_comments": [
+    "routes_auth.py is over 1000 lines; split the OTP, mobile and Google flows into separate modules.",
+    "mobile_login_request and mobile_login_verify use an exact match on mobile, while the mobile reset uses candidate matching. The two behave differently for the same number.",
+    "The _reset_login_attempts regex suffix match is correct (':email$' is anchored by ':'), as verified by test_reset_only_target_user_counters."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter33_mobile_password_reset.py"],
+  "success_rate": {"backend": "90% (19/21 new tests; 59/59 regression)", "frontend": "100%"},
+  "test_credentials": "Used customer@eventra.example / Customer@123 for one read-only login check; nothing changed on it.",
+  "seed_data_creation": "Only temporary TEST_iter33 users, OTP fixture hashes and login_attempts were created; each was deleted by id or identifier in fixture teardown. No seed data was changed. Side effect: one earlier HTTP run of the mobile-only login test made the backend try a real email_verify send to a fake placeholder address (9178xxxxxxxx@mobile.eventra). The test now runs login in-process with the email sender mocked.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter33_mobile_password_reset.py -n 0 -q -s. It uses in-process calls with send_sms_otp and send_otp_email mocked, plus public-URL HTTP calls using inserted sha256 OTP fixtures, so no real SMS or email is sent. Expected failures until fixed: test_request_sms_failure_status and test_mobile_only_placeholder_account_can_login_after_reset. For UI tests, intercept **/api/auth/** with page.route so no real SMS is sent."
+}
