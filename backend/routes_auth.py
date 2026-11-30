@@ -801,6 +801,16 @@ async def reset_password(body: ResetBody):
         raise
     await db.users.update_one({"id": user["id"]},
                               {"$set": {"password_hash": hash_password(body.new_password), "updated_at": now_iso()}})
+    await db.login_attempts.update_many(
+        {"identifier": {"$regex": f":{re.escape(email)}$"}},
+        {
+            "$set": {
+                "count": 0,
+                "first_ts": now().timestamp(),
+                "password_reset_at": now_iso(),
+            }
+        },
+    )
     await audit_log(user["id"], "auth.password_reset", "user", user["id"])
     return {"message": "Password reset successful. Please log in."}
 

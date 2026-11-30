@@ -299,6 +299,14 @@ Full rebrand across web, emails, and mobile. Logo asset (transparent-style PNG/J
   safe `google_sign_in_failed` error code. Existing users continue to be found case-insensitively by
   email and linked to their existing account, preserving role and password credentials. Independent
   regression verification passed 122/122 checks with Google and email fully mocked.
+- 2026-11 (web Google removal and password recovery): Removed Google sign-in controls and callback
+  routes from the React web app while preserving every Android Google compatibility endpoint and all
+  mobile source/configuration. Added the dedicated `/forgot-password` web page, using the existing
+  email-only `forgot-password` and `reset-password` backend endpoints with OTP, password confirmation,
+  clear errors, and redirect back to login after success. Password reset now safely resets (rather than
+  deletes) the matching account's brute-force lockout counters, allowing an immediate login using the
+  new password. Verified with 58 focused backend checks, mocked reset success/login behavior, Android
+  compatibility regression coverage, web preview interaction checks, and a successful production build.
 
 ## Testing
 - Backend: 100% pass (curl + testing agent).

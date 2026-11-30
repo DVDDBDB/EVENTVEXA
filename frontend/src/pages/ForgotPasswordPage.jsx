@@ -88,7 +88,9 @@ export default function ForgotPasswordPage() {
         <div className="relative z-[2] flex h-full flex-col justify-between p-12 text-white">
           <Logo dark />
           <div>
-            <span className="overline text-primary">Account recovery</span>
+            <span className="inline-flex bg-foreground/70 px-2 py-1 text-xs font-semibold text-white">
+              ACCOUNT RECOVERY
+            </span>
             <h2 className="mt-3 font-heading text-4xl font-semibold leading-tight">
               Back to the events
               <br />
@@ -105,7 +107,7 @@ export default function ForgotPasswordPage() {
           className="w-full max-w-md"
         >
           <div className="mb-8 lg:hidden">
-            <Logo />
+            <Logo dark />
           </div>
           <Link
             to="/login"

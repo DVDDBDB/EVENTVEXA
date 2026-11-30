@@ -1,0 +1,37 @@
+{
+  "summary": "Tested web Google OAuth removal, the new /forgot-password page, Android Google compat routes, and existing login/Mobile OTP. New pytest file: 16 of 17 pass. Existing regressions (test_otp_production_delivery + test_iter31_mobile_callback_redirects): 41 of 41 pass. UI (Playwright on preview): all 11 requested checks pass. /login and signup have no google-btn and no 'Continue with Google' text. /auth/google and /auth/callback redirect to / with no callback UI. The Forgot password link goes to /forgot-password. The request step calls only POST /auth/forgot-password (tested with a random unregistered address). A password mismatch shows 'Passwords do not match.' and makes no API call. An invalid OTP shows 'Invalid or expired reset code.' and stays on the page. The success path ran with a locally seeded TEST_ user and OTP hash, with forgot-password mocked via page.route so no email was sent; the real reset-password call redirected to /login, and login with the new password reached /discover. No OTP shown in UI or API. No horizontal overflow at 390px or 1920px. One failure: a password reset does not clear the brute-force lockout (playbook item).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/auth/reset-password", "issue": "Playbook deviation: a successful reset does not clear db.login_attempts. After 5+ failed logins, login with the NEW password straight after the reset still returns 429 'Too many failed attempts' until the lockout window ends. Fix: in reset_password, after updating the password, run db.login_attempts.delete_many({'identifier': {'$regex': ':' + re.escape(email) + '$'}})."},
+      {"endpoint": "/api/auth/login", "issue": "The lockout key is request.client.host:email. Behind the k8s ingress, client.host is probably the proxy IP, so an attacker could lock any account out for everyone. Consider using X-Forwarded-For or locking per email. This was already there before this change."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/forgot-password (mobile <lg)", "issues": ["Logo mark (dark navy 'EV') has low contrast on the dark background; consider <Logo dark /> or a light variant"]},
+      {"screen": "/forgot-password desktop left panel", "issues": ["'ACCOUNT RECOVERY' overline (primary purple) is hard to read over the light concert image"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter32_web_google_removal_forgot_password.py", "/app/backend/tests/ui_fixture_iter32.py", "/app/test_reports/pytest/iter32.xml"],
+  "action_items": [
+    "Clear brute-force lockout (db.login_attempts for that email) on successful /auth/reset-password so login right after a reset works",
+    "Optional: fix the low-contrast logo and overline on /forgot-password"
+  ],
+  "critical_code_review_comments": [
+    "routes_auth.py reset_password: lockout is not cleared (see above). Otherwise good: same generic message for registered and unregistered emails, OTP stored only as a sha256 code_hash, and 400/429 verify errors collapsed into one generic message.",
+    "frontend/src/pages/AuthCallback.jsx is still in the repo (dead code). It still destructures googleExchange from useAuth, which no longer exists; it has no import or route. Delete it when possible.",
+    "AccountSettings still shows a 'Google: Connected/Not connected' row and 'Not set (Google login)'. That is fine for Android-linked accounts but may confuse web users; it is informational only.",
+    "frontend/.env still has REACT_APP_GOOGLE_CLIENT_ID; it is unused by the web app and can be removed later.",
+    "mobile/package-lock.json has an uncommitted change (adds expo-linear-gradient). It is lockfile drift only; mobile/src and app.json are unchanged."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter32_web_google_removal_forgot_password.py", "/app/backend/tests/ui_fixture_iter32.py"],
+  "success_rate": {"backend": "94% (16/17 new; 41/41 regression)", "frontend": "100%"},
+  "seed_data_creation": "Temporary TEST_ users and OTP docs (@eventra.example, cannot be delivered) were seeded directly in Mongo and deleted by id/identifier afterwards; counts checked as 0. No seeded or real data was changed. No real email, SMS or Google account was used.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && pytest tests/test_iter32_web_google_removal_forgot_password.py. The UI success-reset fixture is `python tests/ui_fixture_iter32.py seed|clean` (user test_ui_iter32@eventra.example, code 736251, new password NewPass456). Mock /api/auth/forgot-password with page.route during UI tests so the seeded OTP is not invalidated. EmailStr rejects .invalid domains; use @eventra.example.",
+  "rca of the issue": "The lockout check in /auth/login runs before the password check and is only cleared by a successful login or by the window expiring. reset_password never touches login_attempts, so a user who was locked out and then reset their password stays locked out."
+}
