@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Sparkle, ArrowLeft, GoogleLogo, EnvelopeSimple, LockKey, DeviceMobile, User } from "@phosphor-icons/react";
+import { Sparkle, ArrowLeft, EnvelopeSimple, LockKey, DeviceMobile, User } from "@phosphor-icons/react";
 import { Logo } from "../components/shared";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -30,7 +30,7 @@ export default function AuthPage() {
   const [mode, setMode] = useState(params.get("mode") === "register" ? "register" : "login");
   const [role, setRole] = useState(params.get("role") === "organizer" ? "organizer" : "customer");
   const [regMethod, setRegMethod] = useState("email"); // email | mobile
-  const [form, setForm] = useState({ email: "", password: "", otp: "", first_name: "", last_name: "", new_password: "", name: "", mobileNum: "", mobile: "", code: "+91" });
+  const [form, setForm] = useState({ email: "", password: "", otp: "", first_name: "", last_name: "", name: "", mobileNum: "", mobile: "", code: "+91" });
   const [loading, setLoading] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
@@ -88,8 +88,7 @@ export default function AuthPage() {
 
   const doResend = async () => {
     try {
-      const purpose = mode === "reset" ? "password_reset" : "email_verify";
-      const { data } = await api.post("/auth/resend-otp", { email: form.email, purpose });
+      const { data } = await api.post("/auth/resend-otp", { email: form.email, purpose: "email_verify" });
       setCooldown(data.cooldown || 30);
       toast.success("New code sent.");
     } catch (e) { toast.error(apiErr(e)); }
@@ -100,24 +99,6 @@ export default function AuthPage() {
     try {
       await api.put("/account/profile", { first_name: form.first_name, last_name: form.last_name });
       navigate("/discover");
-    } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
-  };
-
-  const doForgot = async () => {
-    setLoading(true);
-    try {
-      await api.post("/auth/forgot-password", { email: form.email });
-      setMode("reset");
-      toast.success("Reset code sent (if the account exists).");
-    } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
-  };
-
-  const doReset = async () => {
-    setLoading(true);
-    try {
-      await api.post("/auth/reset-password", { email: form.email, otp: form.otp, new_password: form.new_password });
-      toast.success("Password reset. Please log in.");
-      setMode("login");
     } catch (e) { toast.error(apiErr(e)); } finally { setLoading(false); }
   };
 
@@ -160,27 +141,9 @@ export default function AuthPage() {
     } finally { setLoading(false); }
   };
 
-  const googleLogin = () => {
-    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    // Direct Google OAuth 2.0 (Authorization Code flow). Redirect URI must match Google Console exactly.
-    const redirectUri = window.location.origin + "/auth/google";
-    // Role (for register) is carried in the OAuth state param and returned on the callback.
-    const state = mode === "register" ? `role=${role}` : "";
-    const params = new URLSearchParams({
-      client_id: process.env.REACT_APP_GOOGLE_CLIENT_ID,
-      redirect_uri: redirectUri,
-      response_type: "code",
-      scope: "openid email profile",
-      prompt: "select_account",
-      state,
-    });
-    window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-  };
-
   const titles = {
     login: "Welcome back", register: "Create your account", otp: "Verify your email",
-    name: "Tell us your name", forgot: "Reset your password", reset: "Set a new password",
-    mobile: "Log in with mobile", "mobile-otp": "Enter the code",
+    name: "Tell us your name", mobile: "Log in with mobile", "mobile-otp": "Enter the code",
   };
 
   const CountryCode = () => (
@@ -194,8 +157,8 @@ export default function AuthPage() {
     </Select>
   );
 
-  const submitFn = { login: doLogin, register: doRegister, otp: doVerify, name: doName, forgot: doForgot, reset: doReset, mobile: doMobileRequest, "mobile-otp": doMobileVerify }[mode];
-  const submitLabel = { login: "Log in", register: regMethod === "mobile" ? "Sign up with mobile" : "Create account", otp: "Verify", name: "Continue", forgot: "Send reset code", reset: "Reset password", mobile: "Send OTP", "mobile-otp": "Verify & log in" }[mode];
+  const submitFn = { login: doLogin, register: doRegister, otp: doVerify, name: doName, mobile: doMobileRequest, "mobile-otp": doMobileVerify }[mode];
+  const submitLabel = { login: "Log in", register: regMethod === "mobile" ? "Sign up with mobile" : "Create account", otp: "Verify", name: "Continue", mobile: "Send OTP", "mobile-otp": "Verify & log in" }[mode];
 
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-background">
@@ -268,7 +231,7 @@ export default function AuthPage() {
               </div>
             )}
 
-            {(["login", "forgot"].includes(mode) || (mode === "register" && regMethod === "email")) && (
+            {(mode === "login" || (mode === "register" && regMethod === "email")) && (
               <div>
                 <Label>Email</Label>
                 <div className="relative mt-1.5">
@@ -288,19 +251,13 @@ export default function AuthPage() {
               </div>
             )}
 
-            {["otp", "reset", "mobile-otp"].includes(mode) && (
+            {["otp", "mobile-otp"].includes(mode) && (
               <div>
                 <Label>Verification code</Label>
                 <Input data-testid="otp-input" value={form.otp} onChange={set("otp")} placeholder="6-digit code" className="h-11 mt-1.5 font-mono tracking-widest text-lg" maxLength={6} />
                 <button onClick={mode === "mobile-otp" ? doMobileRequest : doResend} disabled={cooldown > 0} className="text-xs text-primary mt-2 disabled:text-muted-foreground" data-testid="resend-otp">
                   {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
                 </button>
-              </div>
-            )}
-            {mode === "reset" && (
-              <div>
-                <Label>New password</Label>
-                <Input data-testid="new-password-input" type="password" value={form.new_password} onChange={set("new_password")} placeholder="••••••••" className="h-11 mt-1.5" />
               </div>
             )}
             {mode === "name" && (
@@ -310,31 +267,31 @@ export default function AuthPage() {
               </div>
             )}
 
-            {mode === "login" && <button onClick={() => setMode("forgot")} className="text-sm text-primary" data-testid="forgot-link">Forgot password?</button>}
+            {mode === "login" && (
+              <Link
+                to="/forgot-password"
+                className="text-sm text-primary"
+                data-testid="forgot-password-link"
+              >
+                Forgot password?
+              </Link>
+            )}
 
             <Button data-testid="auth-submit" onClick={submitFn} disabled={loading} className="w-full h-11 rounded-full">
               {loading ? "Please wait…" : submitLabel}
             </Button>
 
-            {["login", "register"].includes(mode) && (
-              <>
-                <div className="flex items-center gap-3 text-xs text-muted-foreground"><div className="h-px bg-border flex-1" /> OR <div className="h-px bg-border flex-1" /></div>
-                <Button variant="outline" onClick={googleLogin} data-testid="google-btn" className="w-full h-11 rounded-full border-foreground/20">
-                  <GoogleLogo weight="bold" size={18} className="mr-2" /> Continue with Google
-                </Button>
-                {mode === "login" && (
-                  <Button variant="outline" onClick={doMsg91} disabled={loading} data-testid="msg91-mobile-otp-btn" className="w-full h-11 rounded-full border-foreground/20">
-                    <DeviceMobile weight="bold" size={18} className="mr-2" /> Continue with Mobile OTP
-                  </Button>
-                )}
-              </>
+            {mode === "login" && (
+              <Button variant="outline" onClick={doMsg91} disabled={loading} data-testid="msg91-mobile-otp-btn" className="w-full h-11 rounded-full border-foreground/20">
+                <DeviceMobile weight="bold" size={18} className="mr-2" /> Continue with Mobile OTP
+              </Button>
             )}
           </div>
 
           <div className="mt-6 text-sm text-muted-foreground text-center">
             {mode === "login" && <>New here? <button className="text-primary font-semibold" onClick={() => setMode("register")} data-testid="switch-register">Create an account</button></>}
             {mode === "register" && <>Already have an account? <button className="text-primary font-semibold" onClick={() => setMode("login")} data-testid="switch-login">Log in</button></>}
-            {["forgot", "reset", "mobile", "mobile-otp"].includes(mode) && <button className="text-primary font-semibold" onClick={() => setMode("login")}>Back to login</button>}
+            {["mobile", "mobile-otp"].includes(mode) && <button className="text-primary font-semibold" onClick={() => setMode("login")}>Back to login</button>}
           </div>
         </motion.div>
       </div>

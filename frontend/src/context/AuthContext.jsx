@@ -29,7 +29,6 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (window.location.pathname.startsWith("/auth/google")) { setLoading(false); return; }
     refreshUser();
   }, [refreshUser]);
 
@@ -63,10 +62,6 @@ export function AuthProvider({ children }) {
     const { data } = await api.post("/auth/msg91/verify", { access_token });
     return applyAuth(data);
   };
-  const googleExchange = async (code, redirect_uri, role) => {
-    const { data } = await api.post("/auth/google", { code, redirect_uri, role: role || null });
-    return applyAuth(data);
-  };
   const logout = async () => {
     try { await api.post("/auth/logout"); } catch {}
     setToken(null);
@@ -74,7 +69,21 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, setUser, loading, login, register, verifyOtp, mobileSignup, mobileVerify, msg91Verify, googleExchange, logout, refreshUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        setUser,
+        loading,
+        login,
+        register,
+        verifyOtp,
+        mobileSignup,
+        mobileVerify,
+        msg91Verify,
+        logout,
+        refreshUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

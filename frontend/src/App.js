@@ -10,7 +10,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import Landing from "./pages/Landing";
 import BecomeOrganizer from "./pages/BecomeOrganizer";
 import AuthPage from "./pages/AuthPage";
-import AuthCallback from "./pages/AuthCallback";
+import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import LegalPage from "./pages/LegalPage";
 import PublicTicket from "./pages/PublicTicket";
 import CheckerPortal from "./pages/CheckerPortal";
@@ -81,8 +81,7 @@ function AppRouter() {
       <Route path="/" element={<Landing />} />
       <Route path="/become-organizer" element={<BecomeOrganizer />} />
       <Route path="/login" element={<AuthPage />} />
-      <Route path="/auth/google" element={<AuthCallback />} />
-      <Route path="/auth/callback" element={<AuthCallback />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/legal/:slug" element={<LegalPage />} />
       <Route path="/events/:id" element={<EventDetail />} />
       <Route path="/t/:token" element={<PublicTicket />} />
