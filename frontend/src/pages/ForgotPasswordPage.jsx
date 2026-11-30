@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
+  DeviceMobile,
   EnvelopeSimple,
   LockKey,
   Password,
@@ -16,8 +17,10 @@ import api, { apiErr } from "../lib/api";
 
 export default function ForgotPasswordPage() {
   const navigate = useNavigate();
+  const [method, setMethod] = useState("email");
   const [step, setStep] = useState("request");
   const [email, setEmail] = useState("");
+  const [mobile, setMobile] = useState("");
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -29,9 +32,15 @@ export default function ForgotPasswordPage() {
     setError("");
 
     try {
-      await api.post("/auth/forgot-password", { email: email.trim() });
+      const endpoint = method === "email"
+        ? "/auth/forgot-password"
+        : "/auth/mobile/reset-password/request";
+      const payload = method === "email"
+        ? { email: email.trim() }
+        : { mobile: mobile.trim() };
+      await api.post(endpoint, payload);
       setStep("reset");
-      toast.success("If an account exists, a reset code has been sent.");
+      toast.success("If an eligible account exists, a reset code has been sent.");
     } catch (requestError) {
       setError(apiErr(requestError));
     } finally {
@@ -49,11 +58,13 @@ export default function ForgotPasswordPage() {
     setError("");
 
     try {
-      await api.post("/auth/reset-password", {
-        email: email.trim(),
-        otp: otp.trim(),
-        new_password: newPassword,
-      });
+      const endpoint = method === "email"
+        ? "/auth/reset-password"
+        : "/auth/mobile/reset-password";
+      const payload = method === "email"
+        ? { email: email.trim(), otp: otp.trim(), new_password: newPassword }
+        : { mobile: mobile.trim(), otp: otp.trim(), new_password: newPassword };
+      await api.post(endpoint, payload);
       toast.success("Password reset successful. Please log in.");
       navigate("/login", { replace: true });
     } catch (requestError) {
@@ -125,8 +136,8 @@ export default function ForgotPasswordPage() {
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {step === "request"
-              ? "Enter your email and we’ll send a one-time reset code."
-              : `Enter the code sent to ${email.trim()}.`}
+              ? "Choose email or mobile OTP to set a new password."
+              : `Enter the code sent to ${method === "email" ? email.trim() : mobile.trim()}.`}
           </p>
 
           <form
@@ -135,25 +146,90 @@ export default function ForgotPasswordPage() {
             data-testid="forgot-password-form"
           >
             {step === "request" ? (
-              <div>
-                <Label htmlFor="forgot-password-email">Email</Label>
-                <div className="relative mt-1.5">
-                  <EnvelopeSimple
-                    size={18}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                  />
-                  <Input
-                    id="forgot-password-email"
-                    data-testid="forgot-password-email-input"
-                    type="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="you@example.com"
-                    className="h-11 pl-10"
-                    required
-                  />
+              <>
+                <div
+                  className="grid grid-cols-2 gap-2 rounded-lg bg-muted p-1"
+                  data-testid="forgot-password-method-toggle"
+                >
+                  <button
+                    type="button"
+                    data-testid="forgot-password-email-method-button"
+                    aria-pressed={method === "email"}
+                    onClick={() => {
+                      setMethod("email");
+                      setError("");
+                    }}
+                    className={`h-9 rounded-md text-sm font-semibold transition-colors ${
+                      method === "email"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    Email
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="forgot-password-mobile-method-button"
+                    aria-pressed={method === "mobile"}
+                    onClick={() => {
+                      setMethod("mobile");
+                      setError("");
+                    }}
+                    className={`h-9 rounded-md text-sm font-semibold transition-colors ${
+                      method === "mobile"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    Mobile OTP
+                  </button>
                 </div>
-              </div>
+                {method === "email" ? (
+                  <div>
+                    <Label htmlFor="forgot-password-email">Email</Label>
+                    <div className="relative mt-1.5">
+                      <EnvelopeSimple
+                        size={18}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                      />
+                      <Input
+                        id="forgot-password-email"
+                        data-testid="forgot-password-email-input"
+                        type="email"
+                        value={email}
+                        onChange={(event) => setEmail(event.target.value)}
+                        placeholder="you@example.com"
+                        className="h-11 pl-10"
+                        required
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <Label htmlFor="forgot-password-mobile">Mobile number</Label>
+                    <div className="relative mt-1.5">
+                      <DeviceMobile
+                        size={18}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                      />
+                      <Input
+                        id="forgot-password-mobile"
+                        data-testid="forgot-password-mobile-input"
+                        type="tel"
+                        value={mobile}
+                        onChange={(event) => setMobile(event.target.value)}
+                        placeholder="+91 98xxxxxxxx"
+                        className="h-11 pl-10"
+                        inputMode="tel"
+                        required
+                      />
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Use the verified number saved on your account, including country code.
+                    </p>
+                  </div>
+                )}
+              </>
             ) : (
               <>
                 <div>

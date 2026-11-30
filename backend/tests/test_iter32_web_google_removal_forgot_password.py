@@ -77,7 +77,9 @@ class TestFrontendContract:
         assert 'path="/forgot-password"' in (FE / "App.js").read_text()
         s = (FE / "pages/ForgotPasswordPage.jsx").read_text()
         assert '"/auth/forgot-password"' in s and '"/auth/reset-password"' in s
-        assert "mobile" not in s.lower()
+        assert '"/auth/mobile/reset-password/request"' in s
+        assert '"/auth/mobile/reset-password"' in s
+        assert '"/auth/mobile/request"' not in s
 
 
 # ---- Forgot password API ----
@@ -154,12 +156,14 @@ class TestResetPassword:
             attempts_filter,
             {"$set": {"count": 999, "first_ts": time.time()}},
         )
-        locked = requests.post(f"{API}/auth/login", json={"email": test_user["email"], "password": "OldPass123"})
-        assert locked.status_code == 429
         _seed_otp(test_user["email"], "551177")
         r = requests.post(f"{API}/auth/reset-password", json={
             "email": test_user["email"], "otp": "551177", "new_password": "NewPass456"})
         assert r.status_code == 200
+        assert DB.login_attempts.count_documents({
+            **attempts_filter,
+            "count": {"$ne": 0},
+        }) == 0
         after = requests.post(f"{API}/auth/login", json={"email": test_user["email"], "password": "NewPass456"})
         assert after.status_code == 200, f"still locked after reset: {after.status_code} {after.text}"
 

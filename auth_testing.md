@@ -27,5 +27,8 @@ curl -s "$API/api/auth/me" -H "Authorization: Bearer $TOKEN"
 - The backend regression suite mocks providers only to verify response contracts and delivery-failure handling; it does not send to uncontrolled addresses or phone numbers.
 - Web password reset: request with `POST /api/auth/forgot-password` using an email address, then submit the
   email OTP and new password through `POST /api/auth/reset-password`. Do not use Mobile OTP endpoints.
+- Mobile password reset: verified mobile accounts may request a real MSG91 OTP with
+  `POST /api/auth/mobile/reset-password/request`, then submit the same mobile number, SMS OTP, and new
+  password to `POST /api/auth/mobile/reset-password`. The browser must never receive the OTP value.
 - Android-only Google compatibility remains supported through its dedicated mobile endpoints; it is not a web
   login option.

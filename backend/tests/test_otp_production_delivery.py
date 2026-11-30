@@ -168,6 +168,54 @@ def test_change_email_and_forgot(mocks):
     assert f3 == f
 
 
+def test_verified_mobile_password_reset(mocks):
+    calls, state, ids, idents = mocks
+    mobile = f"+9194{SUF}"
+    unverified_mobile = f"+9190{SUF}"
+    idents.extend([mobile, unverified_mobile])
+    user = run(
+        mk_user(
+            ids,
+            mobile=mobile,
+            mobile_verified=True,
+            password_hash=routes_auth.hash_password("OldPass123"),
+        )
+    )
+    response = run(
+        routes_auth.mobile_password_reset_request(
+            routes_auth.MobilePasswordResetRequestBody(mobile=mobile)
+        )
+    )
+    code = calls["sms"][-1][1]
+    assert response == {
+        "message": "If an eligible account exists, a reset code has been sent.",
+    }
+    assert_no_code(response, code)
+    assert calls["sms"][-1][0] == mobile
+
+    reset = run(
+        routes_auth.mobile_reset_password(
+            routes_auth.MobilePasswordResetBody(
+                mobile=mobile,
+                otp=code,
+                new_password="NewPass456",
+            )
+        )
+    )
+    assert reset == {"message": "Password reset successful. Please log in."}
+    refreshed = run(db.users.find_one({"id": user["id"]}))
+    assert routes_auth.verify_password("NewPass456", refreshed["password_hash"])
+
+    run(mk_user(ids, mobile=unverified_mobile, mobile_verified=False))
+    generic = run(
+        routes_auth.mobile_password_reset_request(
+            routes_auth.MobilePasswordResetRequestBody(mobile=unverified_mobile)
+        )
+    )
+    assert generic == response
+    assert len(calls["sms"]) == 1
+
+
 # --- SMS flows ---
 def test_mobile_login_signup_change_onboarding_success(mocks):
     calls, state, ids, idents = mocks

@@ -75,6 +75,16 @@ class ResetBody(BaseModel):
     new_password: str
 
 
+class MobilePasswordResetRequestBody(BaseModel):
+    mobile: str
+
+
+class MobilePasswordResetBody(BaseModel):
+    mobile: str
+    otp: str
+    new_password: str
+
+
 class ChangePwBody(BaseModel):
     old_password: str
     new_password: str
@@ -97,6 +107,21 @@ def _otp_hash(code):
 def _ensure_login_allowed(user):
     if user.get("status") in ("blocked", "suspended"):
         raise HTTPException(403, "This account is not permitted to sign in.")
+
+
+async def _reset_login_attempts(email):
+    if not email:
+        return
+    await db.login_attempts.update_many(
+        {"identifier": {"$regex": f":{re.escape(email)}$"}},
+        {
+            "$set": {
+                "count": 0,
+                "first_ts": now().timestamp(),
+                "password_reset_at": now_iso(),
+            }
+        },
+    )
 
 
 async def _issue_otp(identifier, purpose, channel, name="", email=None, send=True):
@@ -801,17 +826,54 @@ async def reset_password(body: ResetBody):
         raise
     await db.users.update_one({"id": user["id"]},
                               {"$set": {"password_hash": hash_password(body.new_password), "updated_at": now_iso()}})
-    await db.login_attempts.update_many(
-        {"identifier": {"$regex": f":{re.escape(email)}$"}},
-        {
-            "$set": {
-                "count": 0,
-                "first_ts": now().timestamp(),
-                "password_reset_at": now_iso(),
-            }
-        },
-    )
+    await _reset_login_attempts(email)
     await audit_log(user["id"], "auth.password_reset", "user", user["id"])
+    return {"message": "Password reset successful. Please log in."}
+
+
+@router.post("/auth/mobile/reset-password/request")
+async def mobile_password_reset_request(body: MobilePasswordResetRequestBody):
+    mobile = _norm_mobile(body.mobile)
+    generic_response = {
+        "message": "If an eligible account exists, a reset code has been sent.",
+    }
+    user = await db.users.find_one({"mobile": {"$in": _norm_mobile_candidates(mobile)}})
+    if not user or not user.get("mobile_verified"):
+        return generic_response
+    if user.get("status") in ("blocked", "suspended"):
+        return generic_response
+    cfg = await get_config()
+    last = await db.otps.find_one(
+        {"identifier": user["mobile"], "purpose": "mobile_password_reset"},
+        sort=[("created_at", -1)],
+    )
+    if last and now().timestamp() - last.get("last_sent_ts", 0) < cfg["otp"]["resend_cooldown_seconds"]:
+        return generic_response
+    await _issue_sms_otp(user["mobile"], "mobile_password_reset", user.get("name", ""))
+    return generic_response
+
+
+@router.post("/auth/mobile/reset-password")
+async def mobile_reset_password(body: MobilePasswordResetBody):
+    mobile = _norm_mobile(body.mobile)
+    if not _pw_ok(body.new_password):
+        raise HTTPException(400, "Password must be at least 8 characters and include letters and numbers.")
+    user = await db.users.find_one({"mobile": {"$in": _norm_mobile_candidates(mobile)}})
+    if not user or not user.get("mobile_verified"):
+        raise HTTPException(400, "Invalid or expired reset code.")
+    _ensure_login_allowed(user)
+    try:
+        await _verify_otp(user["mobile"], "mobile_password_reset", body.otp)
+    except HTTPException as error:
+        if error.status_code in (400, 429):
+            raise HTTPException(400, "Invalid or expired reset code.")
+        raise
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"password_hash": hash_password(body.new_password), "updated_at": now_iso()}},
+    )
+    await _reset_login_attempts(user.get("email"))
+    await audit_log(user["id"], "auth.mobile_password_reset", "user", user["id"])
     return {"message": "Password reset successful. Please log in."}
 
 
